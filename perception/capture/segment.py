@@ -13,6 +13,14 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 
+def checkpoint_hash(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def array(value):
     if hasattr(value, "detach"):
         value = value.detach().cpu().numpy()
@@ -40,7 +48,14 @@ def sam3_outputs(images, prompt):
             predictor.handle_request(request={"type": "close_session", "session_id": session})
 
 
-def segment(scene, output, prompt, *, outputs=None):
+def segment(scene, output, prompt, *, outputs=None, backend="sam3", points=None, checkpoint=None):
+    if backend not in ("sam3", "sam2"):
+        raise ValueError("Choose sam2 or sam3")
+    if backend == "sam2" and outputs is None:
+        from perception.capture.sam2_backend import validate_points
+        validate_points(points)
+        if checkpoint is None or not Path(checkpoint).is_file():
+            raise ValueError("SAM 2 needs a local checkpoint file")
     scene, output = Path(scene).resolve(), Path(output).resolve()
     if not prompt.strip():
         raise ValueError("Provide a nonempty object concept, such as 'cup'")
@@ -61,7 +76,13 @@ def segment(scene, output, prompt, *, outputs=None):
     supplied_outputs = outputs is not None
     try:
         (stage / "overlays").mkdir()
-        iterator = outputs if supplied_outputs else sam3_outputs(scene / "images", prompt)
+        if supplied_outputs:
+            iterator = outputs
+        elif backend == "sam2":
+            from perception.capture.sam2_backend import sam2_outputs
+            iterator = sam2_outputs(scene / "images", points, checkpoint)
+        else:
+            iterator = sam3_outputs(scene / "images", prompt)
         try:
             for index, prediction in iterator:
                 if index in seen:
@@ -78,8 +99,9 @@ def segment(scene, output, prompt, *, outputs=None):
                     image = raw.convert("RGB")
                 overlay = np.asarray(image).copy()
                 for object_id, mask, score in zip(ids, masks, scores):
-                    object_id, score = int(object_id), float(score)
-                    if object_id < 0 or not np.isfinite(score) or not 0 <= score <= 1:
+                    object_id = int(object_id)
+                    score = None if score is None else float(score)
+                    if object_id < 0 or (score is not None and (not np.isfinite(score) or not 0 <= score <= 1)):
                         raise ValueError("Invalid object ID or score")
                     mask = np.asarray(mask)
                     while mask.ndim > 2 and mask.shape[0] == 1:
@@ -119,10 +141,12 @@ def segment(scene, output, prompt, *, outputs=None):
                 iterator.close()
         if seen != set(range(len(frames))):
             raise ValueError("Model did not return every prepared frame; refusing incomplete output")
-        result = {"schema_version": 1, "backend": "external_test_outputs" if supplied_outputs else "sam3",
+        result = {"schema_version": 1, "backend": "external_test_outputs" if supplied_outputs else backend,
             "scene_manifest_sha256": hashlib.sha256((scene / "scene.json").read_bytes()).hexdigest(),
             "prompt": prompt, "frame_count": len(frames), "identity_scope": "single_prompt_session_not_verified_3d_identity",
-            "objects": list(tracks.values())}
+            "objects": list(tracks.values()),
+            "settings": {"backend": backend, "points": points,
+                "checkpoint_sha256": checkpoint_hash(checkpoint) if checkpoint else None}}
         (stage / "objects.json").write_text(json.dumps(result, indent=2) + "\n")
         stage.rename(output)
         return result

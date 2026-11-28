@@ -5,12 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "perception-world"
 version = "0.1.0"
-description = "A camera-first randomized room testbed for fast robot policies and world models"
+description = "Capture preparation, object tracking, and camera-first robot experiments"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24,<3", "gymnasium>=1.0,<2", "pillow>=10,<13"]
+dependencies = ["numpy>=1.24,<3", "pillow>=10,<13"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10"]
+dev = ["pytest>=8,<10", "gymnasium>=1.0,<2"]
+sim = ["gymnasium>=1.0,<2"]
 capture = ["opencv-python-headless>=4.10,<5"]
 
 [project.scripts]

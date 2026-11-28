@@ -21,6 +21,10 @@ Existing output directories are refused. A failed run removes its temporary outp
 
 Use a slow translating camera, overlapping viewpoints, good light, and a mostly static scene. A stationary panoramic rotation does not provide the same geometry constraints as translating through a room. Start with roughly 10–30 selected frames to keep reconstruction experiments manageable. One known physical dimension will be needed later to validate metric scale.
 
+## Limited-compute option: SAM 2.1 Tiny
+
+Use the [Colab notebook](../notebooks/capture_colab.ipynb) and [library API](colab.md). This route uses positive point prompts, not text-driven discovery. Its backend and output export remain optional, and GPU inference is not yet validated. Per-observation scores are null because the adapter does not expose calibrated tracking confidence.
+
 ## Segment and track with SAM 3 (CUDA machine)
 
 Use the official [SAM 3 setup instructions](https://github.com/facebookresearch/sam3#installation) in a separate Python 3.12+ environment with compatible PyTorch/CUDA. Request model access and authenticate with Hugging Face as described upstream. Install this project into that same environment:

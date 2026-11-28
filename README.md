@@ -1,5 +1,23 @@
 # Perception World
 
+## Colab / library usage
+
+[Open the capture notebook in Colab](https://colab.research.google.com/github/chetan-cloud/perception-world/blob/main/notebooks/capture_colab.ipynb)
+
+The library has a lightweight base install. Simulation, video decoding, and ML backends are separate. The notebook uses pretrained SAM 2.1 Tiny with point prompts, CPU-offloaded video/state, and a 16-frame preparation preset. It does not train a model or reconstruct 3D yet. The hosted Colab GPU path has not been run here; inference memory and runtime need measuring on your assigned GPU.
+
+```python
+from perception.capture import Scene
+
+scene = Scene.prepare("walkthrough.mp4", "runs/my-scene", preset="small")
+print(scene.preview_path)
+# After installing SAM 2 and obtaining its Tiny checkpoint:
+result = scene.segment("runs/my-tracks", points=[[120, 80]],
+                       checkpoint="sam2.1_hiera_tiny.pt", label="cup")
+```
+
+Choose points inside YOUR first prepared image. Saved preparation can be reopened with `Scene.open(...)`; completed masks can be inspected without running inference again. See [Colab and compute notes](docs/colab.md).
+
 ## Real-scene pipeline: step 1
 
 Prepare a photo, image sequence, or video for object-based reconstruction:

@@ -1,5 +1,6 @@
 """Command-line entry point for the first real-to-simulation stage."""
 import argparse
+import json
 from pathlib import Path
 from perception.capture.prepare import prepare
 from perception.capture.segment import segment
@@ -18,13 +19,17 @@ def main():
     seg.add_argument("scene", type=Path)
     seg.add_argument("--output", type=Path, required=True)
     seg.add_argument("--prompt", required=True)
+    seg.add_argument("--backend", choices=["sam2", "sam3"], default="sam3")
+    seg.add_argument("--checkpoint", type=Path)
+    seg.add_argument("--points", help='SAM 2 positive points as JSON: [[120, 80]]')
     args = parser.parse_args()
     try:
         if args.command == "prepare":
             result = prepare(args.source, args.output, sample_fps=args.fps, max_frames=args.max_frames, max_side=args.max_side)
             print(f"Prepared {len(result['frames'])} frames: {args.output / 'contact-sheet.jpg'}")
         else:
-            result = segment(args.scene, args.output, args.prompt)
+            result = segment(args.scene, args.output, args.prompt, backend=args.backend, checkpoint=args.checkpoint,
+                             points=json.loads(args.points) if args.points else None)
             print(f"Exported {len(result['objects'])} tracks: {args.output / 'objects.json'}")
     except (ValueError, RuntimeError, OSError) as exc:
         parser.exit(2, f"Error: {exc}\n")
