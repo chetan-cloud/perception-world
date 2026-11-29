@@ -25,3 +25,11 @@ Model intrinsics refer to the processed 518×518 images. `image_bounds` records 
 This stage does not yet perform bundle adjustment, cross-view validation, mesh extraction, Gaussian-splat optimization, completion of hidden geometry, collision generation, or physical simulation. Point colors come from observed images. Confidence is an uncalibrated model output; filtering does not validate correctness. Do not interpret a plausible point cloud as an accurately measured environment.
 
 Local tests validate projection math, alignment, filtering, input limits, provenance, and failure cleanup using explicit fixture predictions. They do not validate learned reconstruction quality or CUDA behavior. The actual three-photo model run is pending your inputs and a GPU runtime.
+
+## Colab NumPy compatibility repair
+
+The upstream VGGT package declares `numpy<2`. Installing it directly into current Colab downgrades NumPy, conflicts with preinstalled packages, and can trigger a slow source build. The notebook now uses NumPy 2.1.3 binary wheels, installs the minimal inference dependencies explicitly, and loads the pinned official VGGT source from `/content/perception_backends/vggt` without installing its distribution metadata. It preserves Colab's existing PyTorch/CUDA stack.
+
+After setup, restart the Python session once; prepared photos remain on the runtime filesystem. The reconstruction cell restores the source import path after restart. Cell 2b checks imports, the NumPy/PyTorch array bridge, the real three-photo preprocessing tensor shape, and NumPy-specific `pip check` conflicts before loading weights.
+
+Verified in the user's Colab T4 session: NumPy 2.1.3, PyTorch 2.14.1+cu130, OpenCV 4.11.0; preprocessing produced `(3, 3, 518, 518)`, with no remaining NumPy dependency conflicts. An unrelated pre-existing missing `jedi` dependency was reported by IPython. These checks do not establish compatibility of every VGGT demo or validate full model inference.
