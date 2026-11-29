@@ -49,8 +49,9 @@ def test_no_fabricated_confidence_for_sam2(tmp_path):
     assert result['backend'] == 'external_test_outputs'
 
 
-def test_notebook_syntax_and_clean_outputs():
-    notebook = json.loads(Path('notebooks/capture_colab.ipynb').read_text())
+@pytest.mark.parametrize("notebook_path", ["notebooks/capture_colab.ipynb", "notebooks/reconstruct_colab.ipynb"])
+def test_notebook_syntax_and_clean_outputs(notebook_path):
+    notebook = json.loads(Path(notebook_path).read_text())
     assert notebook['nbformat'] == 4
     for cell in notebook['cells']:
         if cell['cell_type'] == 'code':

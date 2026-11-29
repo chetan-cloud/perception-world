@@ -13,6 +13,7 @@ dependencies = ["numpy>=1.24,<3", "pillow>=10,<13"]
 dev = ["pytest>=8,<10", "gymnasium>=1.0,<2"]
 sim = ["gymnasium>=1.0,<2"]
 capture = ["opencv-python-headless>=4.10,<5"]
+reconstruction = ["plotly>=5.24,<7"]
 
 [project.scripts]
 perception-demo = "perception.demo:main"

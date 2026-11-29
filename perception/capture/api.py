@@ -42,3 +42,7 @@ class Scene:
 
     def segment(self, output, *, label="selected object", points=None, checkpoint=None, backend="sam2"):
         return segment(self.path, output, label, backend=backend, points=points, checkpoint=checkpoint)
+
+    def reconstruct(self, output, **settings):
+        from perception.reconstruction import reconstruct
+        return reconstruct(self.path, output, **settings)

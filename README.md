@@ -1,5 +1,11 @@
 # Perception World
 
+## Priority: reconstruct a scene from three photos
+
+[Open the 3D reconstruction notebook](https://colab.research.google.com/github/chetan-cloud/perception-world/blob/main/notebooks/reconstruct_colab.ipynb)
+
+The notebook installs this repo and calls `Scene.prepare(...)` followed by `scene.reconstruct(...)`. The new VGGT adapter exports cameras, depth, a colored point cloud, and an interactive viewer. This is the first geometry stage; photorealistic splats, physical surfaces, and simulation are later stages. Model inference has not yet been GPU-validated here. See [setup and limitations](docs/reconstruction.md).
+
 ## Colab / library usage
 
 [Open the capture notebook in Colab](https://colab.research.google.com/github/chetan-cloud/perception-world/blob/main/notebooks/capture_colab.ipynb)
