@@ -34,3 +34,4 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(r['filtered']['coverage'],.5)
         self.assertEqual(r['raw']['paired']['mae_m'],0.)
         self.assertEqual(r['filtered']['paired']['mae_m'],0.)
+        self.assertEqual(r['filtered']['accurate_coverage']['within_5cm'],.5)

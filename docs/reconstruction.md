@@ -98,3 +98,18 @@ For RGB-only reconstruction comparisons, `prepare_tum_smoke.py --timestamps`
 accepts explicit recorded times: all input photos first, then the held-out view.
 It validates image/depth pairing and writes the held-out RGB outside the input
 photo directory. The measured input depths are used only for alignment.
+
+Run the paired four-photo test on a folder prepared with `gap/` and `sweep/`
+subdirectories, or score already generated exports without a GPU:
+
+```sh
+PYTHONPATH=. python scripts/office_photo_compare.py office-photo-sample --evaluate-only
+```
+
+In the first paired RGB-only run, gap selection covered 17.07% of measured
+pixels versus 13.89% for the sweep. Accurate coverage within 5 cm was 15.40%
+versus 12.35%. On the 8,851 pixels both methods projected, however, the sweep had
+lower mean depth error (2.19 cm vs 3.55 cm). These are complementary metrics,
+and the common set contains only 3.3% of the measured image. One window and held-out
+camera do not establish a winner. Next, freeze the protocol and repeat on several
+untouched views and a second sequence before choosing a policy.

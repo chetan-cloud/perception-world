@@ -107,11 +107,16 @@ def compare_depth(raw, filtered, measured):
         delta = np.abs(depth[mask]-measured[mask])
         return dict(pixels=int(delta.size), mae_m=float(delta.mean()) if delta.size else None,
                     median_m=float(np.median(delta)) if delta.size else None)
+    def accuracy_coverage(d):
+        errors = np.abs(d[valid] - measured[valid])
+        projected = np.isfinite(d[valid]) & (d[valid] > 0)
+        return {f"within_{n}cm":float((projected & (errors <= n/100)).mean()) for n in (2,5,10)}
+
     return dict(measured_pixels=int(valid.sum()), shared_pixels=int(paired.sum()),
                 raw={**errors(raw,masks[0]), "coverage":float(masks[0].sum()/valid.sum()),
-                     "paired":errors(raw,paired)},
+                     "paired":errors(raw,paired), "accurate_coverage":accuracy_coverage(raw)},
                 filtered={**errors(filtered,masks[1]), "coverage":float(masks[1].sum()/valid.sum()),
-                          "paired":errors(filtered,paired)})
+                          "paired":errors(filtered,paired), "accurate_coverage":accuracy_coverage(filtered)})
 
 
 def evaluate(geometry, refined, sample):
