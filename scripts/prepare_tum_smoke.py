@@ -17,7 +17,7 @@ def seconds(msg):
     return msg.timestamp.seconds + msg.timestamp.nanos * 1e-9
 
 
-def prepare(source, output):
+def prepare(source, output, *, timestamps=None, sequence="freiburg3_structure_texture_near"):
     output.mkdir()
     rgb = []
     dep, poses = [], []
@@ -52,9 +52,13 @@ def prepare(source, output):
                 matches.append((i,t,di,pi))
         if not matches:
             raise ValueError("No timestamp matches")
-        fixed_offsets=[1., 2.5, 4., 3.25]
-        chosen=[min(matches,key=lambda a: abs(a[1]-(rgb[0]+s))) for s in fixed_offsets]
-        if len(set(x[0] for x in chosen))!=4 or len(set(x[2] for x in chosen))!=4:
+        target=([rgb[0]+s for s in (1.,2.5,4.,3.25)] if timestamps is None else list(timestamps))
+        if len(target)<4 or not np.isfinite(target).all():
+            raise ValueError("Provide at least three input and one held-out timestamp")
+        chosen=[min(matches,key=lambda a: abs(a[1]-t)) for t in target]
+        if max(abs(a[1]-t) for a,t in zip(chosen,target))>.040:
+            raise ValueError("Selected RGB frame is too far from target timestamp")
+        if len(set(x[0] for x in chosen))!=len(chosen) or len(set(x[2] for x in chosen))!=len(chosen):
             raise ValueError("Selected frames must have distinct RGB and depth samples")
         indices=sorted(x[0] for x in chosen)
         select="+".join(f"eq(n\\,{i})" for i in indices)
@@ -69,9 +73,9 @@ def prepare(source, output):
         np.savez_compressed(output/"measured.npz", input_depth_m=depth_images[:-1],
             input_c2w=transforms[:-1], heldout_depth_m=depth_images[-1], heldout_c2w=transforms[-1])
         (output/"heldout_rgb.png").write_bytes(frames[chosen[-1][0]].read_bytes())
-        (output/"frames.json").write_text(json.dumps({"sequence":"freiburg3_structure_texture_near",
+        (output/"frames.json").write_text(json.dumps({"sequence":sequence,
             "source":"https://huggingface.co/datasets/Voxel51/TUM-RGBD",
-            "frames":[dict(role="input" if k<3 else "heldout",rgb_index=i,rgb_time=t,
+            "frames":[dict(role="input" if k<len(chosen)-1 else "heldout",rgb_index=i,rgb_time=t,
                            depth_offset_seconds=dep[d][0]-t,pose_offset_seconds=poses[p][0]-t)
                       for k,(i,t,d,p) in enumerate(chosen)]},indent=2))
 
@@ -79,4 +83,6 @@ def prepare(source, output):
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mcap");parser.add_argument("output",type=Path)
-    a=parser.parse_args();prepare(a.mcap,a.output)
+    parser.add_argument("--timestamps",type=float,nargs="+",help="Exact targets: all input views followed by one held-out view")
+    parser.add_argument("--sequence",default="freiburg3_structure_texture_near")
+    a=parser.parse_args();prepare(a.mcap,a.output,timestamps=a.timestamps,sequence=a.sequence)

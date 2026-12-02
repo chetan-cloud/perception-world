@@ -85,3 +85,16 @@ until it picks a view. It prioritizes empty tiles adjacent to projected geometry
 penalizes low overlap and long travel. Evaluation uses four separate held-out measured
 depth frames. This is a measured-depth fusion replay using known poses, not a test
 of VGGT performance or a claim about live capture.
+
+Two untouched office windows can be replayed with `--start-offset 22` and
+`--start-offset 50`. The replay now includes a soft near-duplicate penalty based on
+camera translation and viewing angle. The initial scales (0.25 m and 15 degrees)
+did not change the selected views on either window. Gap guidance covered more than
+the sweep in the first window (8.06% vs 6.85%) and less in the second (24.22% vs
+25.08%); shared-pixel depth error was never lower than the fixed sweep's. Keep the
+sweep as default while testing on the actual RGB reconstruction pipeline.
+
+For RGB-only reconstruction comparisons, `prepare_tum_smoke.py --timestamps`
+accepts explicit recorded times: all input photos first, then the held-out view.
+It validates image/depth pairing and writes the held-out RGB outside the input
+photo directory. The measured input depths are used only for alignment.

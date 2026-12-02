@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from perception.reconstruction.next_view import pose_scores
+from perception.reconstruction.next_view import diversity_multiplier, pose_scores
 
 
 class NextViewTests(unittest.TestCase):
@@ -16,3 +16,12 @@ class NextViewTests(unittest.TestCase):
         self.assertGreater(s[0,0],s[1,0])
         self.assertEqual(s[1,0],-1.)
         np.testing.assert_allclose(s,pose_scores(pts,p,np.eye(4),k,(64,64),tile=8))
+
+
+    def test_penalizes_redundancy_and_retains_large_pose_changes(self):
+        before = np.eye(4)[None]
+        choices = np.repeat(before, 3, axis=0)
+        choices[1,0,3] = .3
+        choices[2,:3,:3] = [[0,0,1],[0,1,0],[-1,0,0]]
+        np.testing.assert_allclose(diversity_multiplier(choices,before), [.15,1,1])
+        np.testing.assert_allclose(diversity_multiplier(choices,[]), [1,1,1])

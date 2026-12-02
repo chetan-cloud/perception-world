@@ -11,7 +11,7 @@ from mcap_protobuf.decoder import DecoderFactory
 from scipy.spatial.transform import Rotation
 
 from perception.reconstruction.benchmark import TUM_FR3_K, camera_points, render_depth
-from perception.reconstruction.next_view import pose_scores
+from perception.reconstruction.next_view import diversity_multiplier, pose_scores
 
 SEED = (1., 3., 5.)
 CANDIDATES = (2., 4., 6., 7., 8., 9., 10., 11., 12., 13.)
@@ -19,7 +19,7 @@ HOLDOUT = (5.5, 8.5, 11.5, 13.5)
 BUDGET = 3
 
 
-def read_views(path):
+def read_views(path, start_offset=0):
     wanted = (*SEED, *CANDIDATES, *HOLDOUT)
     depths = {}
     poses, start = [], None
@@ -27,13 +27,13 @@ def read_views(path):
         reader = make_reader(f, decoder_factories=[DecoderFactory()])
         for _, ch, _, msg in reader.iter_decoded_messages(topics=["/depth", "/ground-truth"]):
             t = msg.timestamp.seconds + msg.timestamp.nanos * 1e-9
-            if start is not None and t > start + max(wanted) + .15:
+            if start is not None and t > start + start_offset + max(wanted) + .15:
                 break
             if ch.topic == "/depth":
                 if start is None:
                     start = t
-                key = min(wanted, key=lambda s:abs(t-start-s))
-                delta = abs(t-start-key)
+                key = min(wanted, key=lambda s:abs(t-start-start_offset-s))
+                delta = abs(t-start-start_offset-key)
                 if delta < .10 and (key not in depths or delta < depths[key][0]):
                     depths[key] = (delta, t, bytes(msg.data))
             else:
@@ -75,21 +75,30 @@ def replay(views):
     seed_clouds=[measured_cloud(*views[s][:2]) for s in SEED]
     seed=fuse(seed_clouds)
     shape=views[SEED[0]][0].shape
-    pool=list(CANDIDATES)
-    chosen,log=[],[]
-    for _ in range(BUDGET):
-        pose=views[chosen[-1] if chosen else SEED[-1]][1]
-        scores=pose_scores(fuse(seed_clouds+[measured_cloud(*views[s][:2]) for s in chosen]),
-                           np.stack([views[s][1] for s in pool]),pose,TUM_FR3_K,shape)
-        winner=int(np.argmax(scores[:,0]))
-        if scores[winner,0] < 0:
-            # Equal-budget fallback: choose the nearest remaining timestamp.
-            winner=min(range(len(pool)),key=lambda j:abs(pool[j]-(chosen[-1] if chosen else SEED[-1])))
-        log.append(dict(selected=pool[winner],score=float(scores[winner,0]),
-                        frontier_tiles=int(scores[winner,1]),observed_tile_fraction=float(scores[winner,2])))
-        chosen.append(pool.pop(winner))
+    def choose(diverse):
+        pool=list(CANDIDATES)
+        chosen,log=[],[]
+        for _ in range(BUDGET):
+            pose=views[chosen[-1] if chosen else SEED[-1]][1]
+            scores=pose_scores(fuse(seed_clouds+[measured_cloud(*views[s][:2]) for s in chosen]),
+                               np.stack([views[s][1] for s in pool]),pose,TUM_FR3_K,shape)
+            adjusted = scores[:,0].copy()
+            if diverse:
+                extra = np.array([views[s][1] for s in chosen])
+                adjusted = np.where(adjusted >= 0, adjusted*diversity_multiplier(
+                    np.stack([views[s][1] for s in pool]), extra), adjusted)
+            winner=int(np.argmax(adjusted))
+            if scores[winner,0] < 0:
+                # Equal-budget fallback: choose the nearest remaining timestamp.
+                winner=min(range(len(pool)),key=lambda j:abs(pool[j]-(chosen[-1] if chosen else SEED[-1])))
+            log.append(dict(selected=pool[winner],score=float(scores[winner,0]), adjusted_score=float(adjusted[winner]),
+                            frontier_tiles=int(scores[winner,1]),observed_tile_fraction=float(scores[winner,2])))
+            chosen.append(pool.pop(winner))
+        return chosen,log
+    chosen,log = choose(False)
+    varied,varied_log = choose(True)
     traces={}
-    selected={"gap_guided":chosen,"fixed_sweep":[CANDIDATES[i] for i in [0, (len(CANDIDATES)-1)//2, len(CANDIDATES)-1]]}
+    selected={"gap_guided":chosen,"diverse_gap":varied,"fixed_sweep":[CANDIDATES[i] for i in [0, (len(CANDIDATES)-1)//2, len(CANDIDATES)-1]]}
     for i in range(16):
         selected[f"random_{i:02d}"]=np.random.default_rng(i).choice(CANDIDATES,BUDGET,replace=False).tolist()
     selected["seed_only"]=[]
@@ -123,7 +132,7 @@ def replay(views):
                 budget=BUDGET,seed_offsets=SEED,candidate_offsets=CANDIDATES,heldout_offsets=HOLDOUT,
                 depth_pixels=depth_total,common_pixels=common_denom,
                 capture_timestamps={s:views[s][2] for s in sorted(views)},
-                gap_log=log,methods=traces,random_mean={k:float(np.mean([r[k] for r in random]))
+                gap_log=log,diverse_gap_log=varied_log,methods=traces,random_mean={k:float(np.mean([r[k] for r in random]))
                 for k in ("coverage","mae_m","paired_mae_m")})
 
 
@@ -131,9 +140,13 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("office_mcap")
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--start-offset",type=float,default=0.)
     a=p.parse_args()
-    result=replay(read_views(a.office_mcap))
+    if not np.isfinite(a.start_offset) or a.start_offset < 0:
+        p.error("--start-offset must be nonnegative")
+    result=replay(read_views(a.office_mcap,a.start_offset))
+    result["window_start_offset_s"] = a.start_offset
     a.output.write_text(json.dumps(result,indent=2)+"\n")
-    for key in ("seed_only","gap_guided","fixed_sweep"):
+    for key in ("seed_only","gap_guided","diverse_gap","fixed_sweep"):
         print(key,result["methods"][key])
     print("16-seed random mean",result["random_mean"])
