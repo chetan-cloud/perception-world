@@ -15,12 +15,12 @@ def compare(root, *, evaluate_only=False):
     root = Path(root)
     arms = ("gap", "sweep")
     frames = {a: json.loads((root/a/"frames.json").read_text())["frames"] for a in arms}
-    if (any(len(f) != 5 for f in frames.values()) or frames["gap"][:3] != frames["sweep"][:3]
-            or frames["gap"][-1] != frames["sweep"][-1]
+    if (any(len(f) < 5 for f in frames.values()) or frames["gap"][:3] != frames["sweep"][:3]
+            or frames["gap"][4:] != frames["sweep"][4:]
             or frames["gap"][3] == frames["sweep"][3]):
         raise ValueError("Expected the same three seeds, different additions, and an identical held-out frame")
     for a in arms:
-        if len({x["rgb_index"] for x in frames[a]}) != 5:
+        if len({x["rgb_index"] for x in frames[a]}) != len(frames[a]):
             raise ValueError("Inputs and held-out frames must be distinct")
     projections, alignment, runtimes = {}, {}, {}
     truth = None
@@ -39,14 +39,22 @@ def compare(root, *, evaluate_only=False):
             scale, R, t, residual = fit_similarity(x, y)
             alignment[a] = dict(scale=scale, seed_median_residual_m=float(np.median(residual)))
             z, evaluation_pose = m["heldout_depth_m"], m["heldout_c2w"]
+            if z.ndim == 2:
+                z, evaluation_pose = z[None], evaluation_pose[None]
+            if z.ndim != 3 or not len(z) or evaluation_pose.shape != (len(z), 4, 4):
+                raise ValueError("Expected one or more held-out depth maps and matching camera poses")
+            if len(z) != len(frames[a]) - 4:
+                raise ValueError("Held-out maps and frame manifest do not match")
             if truth is None:
                 truth, heldout_pose = z.copy(), evaluation_pose.copy()
             elif not np.array_equal(truth, z, equal_nan=True) or not np.array_equal(heldout_pose, evaluation_pose):
-                raise ValueError("Held-out sensor map and pose must match across the arms")
-            projections[a] = render_depth(g["points"]@R.T*scale+t, evaluation_pose, TUM_FR3_K, z.shape)
+                raise ValueError("Held-out sensor maps and poses must match across the arms")
+            cloud = g["points"]@R.T*scale+t
+            projections[a] = np.stack([render_depth(cloud, pose, TUM_FR3_K, d.shape)
+                                       for d, pose in zip(z, evaluation_pose)])
     metrics = compare_depth(projections["gap"], projections["sweep"], truth)
     return dict(gap=metrics["raw"], sweep=metrics["filtered"], shared_pixels=metrics["shared_pixels"],
-                measured_pixels=metrics["measured_pixels"], alignment=alignment,
+                measured_pixels=metrics["measured_pixels"], heldout_views=len(truth), alignment=alignment,
                 runtime=runtimes, frames=frames)
 
 

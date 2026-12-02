@@ -17,7 +17,7 @@ def seconds(msg):
     return msg.timestamp.seconds + msg.timestamp.nanos * 1e-9
 
 
-def prepare(source, output, *, timestamps=None, sequence="freiburg3_structure_texture_near"):
+def prepare(source, output, *, timestamps=None, sequence="freiburg3_structure_texture_near", holdout_count=1):
     output.mkdir()
     rgb = []
     dep, poses = [], []
@@ -53,7 +53,7 @@ def prepare(source, output, *, timestamps=None, sequence="freiburg3_structure_te
         if not matches:
             raise ValueError("No timestamp matches")
         target=([rgb[0]+s for s in (1.,2.5,4.,3.25)] if timestamps is None else list(timestamps))
-        if len(target)<4 or not np.isfinite(target).all():
+        if holdout_count < 1 or len(target)-holdout_count < 3 or not np.isfinite(target).all():
             raise ValueError("Provide at least three input and one held-out timestamp")
         chosen=[min(matches,key=lambda a: abs(a[1]-t)) for t in target]
         if max(abs(a[1]-t) for a,t in zip(chosen,target))>.040:
@@ -66,16 +66,19 @@ def prepare(source, output, *, timestamps=None, sequence="freiburg3_structure_te
                         "-fps_mode","vfr",str(Path(tmp)/"frame-%02d.png")],check=True)
         frames={i:Path(tmp)/f"frame-{k+1:02d}.png" for k,i in enumerate(indices)}
         photos=output/"input_rgb"; photos.mkdir()
-        for k,(i,*_) in enumerate(chosen[:-1]):
+        for k,(i,*_) in enumerate(chosen[:-holdout_count]):
             (photos/f"{k:02d}.png").write_bytes(frames[i].read_bytes())
         depth_images=[np.asarray(Image.open(io.BytesIO(dep[d][1])),np.float32)/5000 for _,_,d,_ in chosen]
         transforms=[poses[p][1] for *_,p in chosen]
-        np.savez_compressed(output/"measured.npz", input_depth_m=depth_images[:-1],
-            input_c2w=transforms[:-1], heldout_depth_m=depth_images[-1], heldout_c2w=transforms[-1])
-        (output/"heldout_rgb.png").write_bytes(frames[chosen[-1][0]].read_bytes())
+        heldout_depth=depth_images[-1] if holdout_count==1 else np.stack(depth_images[-holdout_count:])
+        heldout_pose=transforms[-1] if holdout_count==1 else np.stack(transforms[-holdout_count:])
+        np.savez_compressed(output/"measured.npz", input_depth_m=depth_images[:-holdout_count],
+            input_c2w=transforms[:-holdout_count], heldout_depth_m=heldout_depth, heldout_c2w=heldout_pose)
+        if holdout_count==1:
+            (output/"heldout_rgb.png").write_bytes(frames[chosen[-1][0]].read_bytes())
         (output/"frames.json").write_text(json.dumps({"sequence":sequence,
             "source":"https://huggingface.co/datasets/Voxel51/TUM-RGBD",
-            "frames":[dict(role="input" if k<len(chosen)-1 else "heldout",rgb_index=i,rgb_time=t,
+            "frames":[dict(role="input" if k<len(chosen)-holdout_count else "heldout",rgb_index=i,rgb_time=t,
                            depth_offset_seconds=dep[d][0]-t,pose_offset_seconds=poses[p][0]-t)
                       for k,(i,t,d,p) in enumerate(chosen)]},indent=2))
 
@@ -85,4 +88,5 @@ if __name__ == "__main__":
     parser.add_argument("mcap");parser.add_argument("output",type=Path)
     parser.add_argument("--timestamps",type=float,nargs="+",help="Exact targets: all input views followed by one held-out view")
     parser.add_argument("--sequence",default="freiburg3_structure_texture_near")
-    a=parser.parse_args();prepare(a.mcap,a.output,timestamps=a.timestamps,sequence=a.sequence)
+    parser.add_argument("--holdout-count",type=int,default=1)
+    a=parser.parse_args();prepare(a.mcap,a.output,timestamps=a.timestamps,sequence=a.sequence,holdout_count=a.holdout_count)
