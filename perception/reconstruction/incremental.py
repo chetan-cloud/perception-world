@@ -4,11 +4,12 @@ import numpy as np
 from .benchmark import camera_points, fit_similarity, render_depth
 
 
-def compact_redundant_indices(points, keep):
+def compact_redundant_indices(points, keep, *, seed_layers=None):
     """Trim closest neighbors first, retaining a distinct witness per removal.
 
     The same retained point can witness several deletions, but a witness can
-    never itself be deleted. Selection uses only the original cloud.
+    never itself be deleted. When seed layers are provided, first try
+    deletions that leave all occupied seed pixel-depth layers represented.
     """
     points = np.asarray(points)
     if (points.ndim != 2 or points.shape[1] != 3 or not 1 <= keep <= len(points)
@@ -27,16 +28,52 @@ def compact_redundant_indices(points, keep):
     removed = np.zeros(len(points), dtype=bool)
     protected = np.zeros(len(points), dtype=bool)
     remaining = len(points) - keep
-    for i in order:
-        j = witness[i]
-        if protected[i] or removed[j]:
-            continue
-        removed[i] = True
-        protected[j] = True
-        remaining -= 1
-        if remaining == 0:
-            return ids[~removed]
+    labels, counts = [], []
+    if seed_layers is not None:
+        for layer in seed_layers:
+            layer = np.asarray(layer)
+            if layer.shape != (len(points),):
+                raise ValueError("Expected one layer label per point")
+            _, encoded, count = np.unique(layer, return_inverse=True, return_counts=True)
+            encoded[layer < 0] = -1
+            labels.append(encoded)
+            counts.append(count)
+    for guard in (True, False) if labels else (False,):
+        for i in order:
+            j = witness[i]
+            if removed[i] or protected[i] or removed[j]:
+                continue
+            entries = [(c, a[i]) for a,c in zip(labels,counts) if a[i] >= 0] if guard else []
+            if any(c[k] == 1 for c,k in entries):
+                continue
+            removed[i] = True
+            protected[j] = True
+            for c,k in entries:
+                c[k] -= 1
+            remaining -= 1
+            if remaining == 0:
+                return ids[~removed]
     raise ValueError("Budget requires more removals than nearest witnesses allow")
+
+
+def seed_pixel_layers(base):
+    """Predict seed-camera pixel occupancy, separated into ~1% depth layers."""
+    points = base["points"]
+    out = []
+    for w2c,k,bounds in zip(base["world_to_camera"],base["intrinsics"],base["image_bounds"]):
+        q = points @ w2c[:,:3].T + w2c[:,3]
+        p = q @ k.T
+        uv = np.divide(p[:,:2],p[:,2,None],out=np.full_like(p[:,:2],np.nan),where=p[:,2,None]>1e-6)
+        uv = np.floor(uv+.5)
+        x0,y0,x1,y1,*_ = bounds
+        sel = ((uv[:,0]>=x0)&(uv[:,0]<x1)&(uv[:,1]>=y0)&(uv[:,1]<y1)&(q[:,2]>1e-6))
+        depth = np.floor(np.log(q[sel,2])/np.log1p(.01)).astype(int)
+        keys = np.column_stack((uv[sel].astype(int),depth))
+        _, groups = np.unique(keys,axis=0,return_inverse=True)
+        labels = np.full(len(points),-1,dtype=int)
+        labels[sel] = groups
+        out.append(labels)
+    return out
 
 
 def camera_to_world(w2c):

@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from perception.reconstruction.incremental import (
-    compact_redundant_indices, conservative_merge, shared_seed_alignment,
+    compact_redundant_indices, conservative_merge, seed_pixel_layers, shared_seed_alignment,
 )
 
 
@@ -17,6 +17,18 @@ def fixture(views, depth):
 
 
 class IncrementalTests(unittest.TestCase):
+    def test_compaction_first_preserves_projected_pixel_depth_layers(self):
+        points = np.array([[0.,0.,2.],[0.,0.,2.03],[1.,0.,2.],[1.05,0.,2.]])
+        base = fixture(3,2.)
+        base["points"] = points
+        layers = seed_pixel_layers(base)
+        self.assertNotEqual(layers[0][0],layers[0][1])
+        self.assertEqual(layers[0][2],layers[0][3])
+        keep = compact_redundant_indices(points,3,seed_layers=layers)
+        self.assertIn(0,keep)
+        self.assertIn(1,keep)
+        self.assertEqual(sum(i in keep for i in (2,3)),1)
+
     def test_compaction_keeps_witnesses_and_isolated_points(self):
         points = np.array([[0.,0.,0.],[0.,0.,0.],[1.,0.,0.],[1.01,0.,0.],[20.,0.,0.]])
         keep = compact_redundant_indices(points,3)
