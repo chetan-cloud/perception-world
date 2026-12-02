@@ -304,3 +304,32 @@ originally accurate pixels in the process. Do not default to random
 eviction for incremental updates. Keep identity preservation and fidelity
 as separate metrics. Test spatial redundancy-aware compaction before
 recommending a fixed-budget update loop.
+
+### Geometry-aware point eviction
+
+Run `python -m scripts.incremental_replay SCENE --redundant --projected`.
+Nearest-neighbor eviction removes the closest pairs first and protects each
+removed point's retained witness. The projection-aware variant first avoids
+emptying any occupied pixel-depth layer (roughly 1% depth bins) in the
+three predicted seed cameras, then falls back to distance-ranked eviction
+if necessary to meet the cap. Both keep exactly the same number of seed
+points and use exactly the same new points as the random control. All
+selection is independent of held-out depth and camera poses.
+
+| Scene / arm | Random: accuracy / lost | Neighbor: accuracy / lost | Projection: accuracy / lost | Rebuild accuracy |
+| --- | ---: | ---: | ---: | ---: |
+| Cabinet / gap | 9.00% / 2,431 | 8.96% / 2,854 | 8.96% / 2,852 | 10.09% |
+| Cabinet / sweep | 8.82% / 2,431 | 8.78% / 2,854 | 8.78% / 2,853 | 9.55% |
+| Textured far / gap | 15.81% / 2,314 | 15.93% / 1,024 | 15.93% / 975 | 17.93% |
+| Textured far / sweep | 15.74% / 2,314 | 15.86% / 1,024 | 15.87% / 975 | 18.00% |
+
+Accuracy counts the fraction of all valid held-out pixels within 5 cm.
+Lost is the mean count of previously accurate pixels no longer correct,
+relative to the original cloud. No method lost any additional accurate
+pixels relative to its own trimmed cloud after merging. The cabinet
+near-camera score recovered about 0.02 percentage points over neighbors
+alone but gave up far-camera accuracy. The textured scene improved over
+random; no method won consistently, and full rebuilds led all four arms
+on overall accuracy. Keep both policies experimental instead of tuning
+against these same holdouts. Measure a second successive update and
+original-seed drift next.
