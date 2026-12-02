@@ -11,7 +11,27 @@ from perception.reconstruction.visibility import NEAR_METERS
 from scripts.three_seed_ablation import score_transitions
 
 
-def replay(root):
+def matched_indices(seed_count, full_counts, addition_counts, *, cap=100000,
+                    max_reserved=5000, random_seed=11):
+    """Allocate an identical deterministic seed reserve without reading test data."""
+    if (seed_count < 1 or cap < 1 or max_reserved < 0 or not full_counts
+            or len(full_counts) != len(addition_counts) or min(full_counts) < 1
+            or min(addition_counts) < 0):
+        raise ValueError("Invalid cloud counts or budget")
+    budget = min(seed_count, min(full_counts), cap)
+    reserved = min(max_reserved, min(addition_counts), budget-1)
+    rng = np.random.default_rng(random_seed)
+
+    def select(n, k):
+        return np.arange(n) if n == k else np.sort(rng.choice(n,k,replace=False))
+
+    shared = select(seed_count,budget-reserved)
+    full = [select(n,budget) for n in full_counts]
+    new = [select(n,reserved) for n in addition_counts]
+    return shared, full, new, budget, reserved
+
+
+def replay(root, *, matched=False):
     root = Path(root)
     paths = {arm:root/arm/"reconstruction"/"geometry.npz" for arm in ("seed_only","gap","sweep")}
     params = ("input_depth_m","input_c2w","heldout_depth_m","heldout_c2w")
@@ -38,25 +58,47 @@ def replay(root):
         aligned = points @ rot.T * scale + trans
         return np.stack([render_depth(aligned,p,TUM_FR3_K,z.shape) for p,z in zip(hp,truth)])
 
-    report = {}
+    def summarize(baseline, merge, rebuild):
+        rows = score_transitions(dict(seed_only=baseline,gap=merge,sweep=rebuild),truth,near)
+        for row in rows.values():
+            m = row["models"]
+            m["incremental"],m["full_rerun"] = m.pop("gap"),m.pop("sweep")
+        return rows
+
+    report, clouds = {}, {}
     with np.load(paths["seed_only"], allow_pickle=False) as base:
         base_fit = align(base)
         seed_projection = project(base["points"],base_fit)
         for arm in ("gap","sweep"):
             with np.load(paths[arm], allow_pickle=False) as extended:
                 merged, diagnostics = conservative_merge(base,extended)
-                projects = {"seed_only": seed_projection, "gap": project(merged,base_fit),
-                            "sweep": project(extended["points"],align(extended))}
-            summary = score_transitions(projects,truth,near)
-            for row in summary.values():
-                m = row["models"]
-                m["incremental"],m["full_rerun"] = m.pop("gap"),m.pop("sweep")
-            report[arm] = dict(merge=diagnostics,scores=summary)
+                full, full_fit = extended["points"], align(extended)
+            clouds[arm] = (merged[len(base["points"]):],full,full_fit)
+            report[arm] = dict(merge=diagnostics,scores=summarize(
+                seed_projection,project(merged,base_fit),project(full,full_fit)))
+        if matched:
+            original = base["points"]
+            draws = []
+            for seed in (11,29,47):
+                keeps, full_ids, add_ids, budget, reserved = matched_indices(
+                    len(original),[len(c[1]) for c in clouds.values()],
+                    [len(c[0]) for c in clouds.values()],random_seed=seed)
+                shared = original[keeps]
+                shared_projection = project(shared,base_fit)
+                by_arm = {}
+                for i, (arm,(adds,full,full_fit)) in enumerate(clouds.items()):
+                    inc = project(np.concatenate((shared,adds[add_ids[i]])),base_fit)
+                    rebuilt = project(full[full_ids[i]],full_fit)
+                    by_arm[arm] = dict(vs_original=summarize(seed_projection,inc,rebuilt),
+                                      vs_shared_subset=summarize(shared_projection,inc,rebuilt))
+                draws.append(dict(seed=seed,budget=budget,reserved=reserved,arms=by_arm))
+            report["matched_budget"] = draws
     return report
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
+    p.add_argument("--matched",action="store_true",help="Replay three fixed matched-budget subsets")
     a = p.parse_args()
-    print(json.dumps(replay(a.root),indent=2))
+    print(json.dumps(replay(a.root, matched=a.matched),indent=2))

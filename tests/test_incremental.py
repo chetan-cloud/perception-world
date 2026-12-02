@@ -32,3 +32,14 @@ class IncrementalTests(unittest.TestCase):
         np.testing.assert_allclose(out,np.array([[4.,4.,2.],[12.,12.,2.]]),atol=1e-9)
         self.assertEqual(report["candidate_points"],2)
         self.assertEqual(report["accepted_points"],1)
+
+    def test_equal_budget_reserves_same_space_in_each_arm(self):
+        from scripts.incremental_replay import matched_indices
+        core, full, adds, budget, reserve = matched_indices(50,[49,44],[10,8],cap=45)
+        self.assertEqual((budget,reserve,len(core)),(44,8,36))
+        self.assertEqual([len(x) for x in full],[44,44])
+        self.assertEqual([len(x) for x in adds],[8,8])
+        np.testing.assert_array_equal(core,matched_indices(50,[49,44],[10,8],cap=45)[0])
+        self.assertEqual(matched_indices(3,[3,2],[7,0])[3:],(2,0))
+        with self.assertRaises(ValueError):
+            matched_indices(0,[1,1],[0,0])
