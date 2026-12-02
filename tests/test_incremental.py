@@ -1,0 +1,34 @@
+import unittest
+
+import numpy as np
+
+from perception.reconstruction.incremental import conservative_merge, shared_seed_alignment
+
+
+def fixture(views, depth):
+    identity = np.eye(3)
+    w2c = np.column_stack((identity,np.zeros(3)))
+    return dict(depth=np.full((views,9,9),depth), confidence=np.ones((views,9,9)),
+                image_bounds=np.tile([0,0,9,9,9,9],(views,1)),
+                intrinsics=np.stack([identity]*views),
+                world_to_camera=np.stack([w2c]*views))
+
+
+class IncrementalTests(unittest.TestCase):
+    def test_registration_uses_predicted_seed_scale(self):
+        b,e = fixture(3,2.),fixture(4,1.)
+        scale,rot,t,residual = shared_seed_alignment(b,e)
+        self.assertAlmostEqual(scale,2.)
+        np.testing.assert_allclose(rot,np.eye(3),atol=1e-10)
+        np.testing.assert_allclose(t,np.zeros(3),atol=1e-10)
+        self.assertLess(residual.max(),1e-8)
+
+    def test_merge_keeps_original_and_rejects_nonfourth_points(self):
+        b,e = fixture(3,2.),fixture(4,2.)
+        b["points"] = np.array([[4.,4.,2.]])
+        e["points"] = np.array([[4.,4.,2.],[12.,12.,2.],[14.,14.,2.]])
+        e["source_view"] = np.array([3,3,1])
+        out,report = conservative_merge(b,e,radius=1)
+        np.testing.assert_allclose(out,np.array([[4.,4.,2.],[12.,12.,2.]]),atol=1e-9)
+        self.assertEqual(report["candidate_points"],2)
+        self.assertEqual(report["accepted_points"],1)
