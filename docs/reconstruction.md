@@ -113,3 +113,15 @@ lower mean depth error (2.19 cm vs 3.55 cm). These are complementary metrics,
 and the common set contains only 3.3% of the measured image. One window and held-out
 camera do not establish a winner. Next, freeze the protocol and repeat on several
 untouched views and a second sequence before choosing a policy.
+
+The paired runner also accepts four (or more) evaluation poses packed by
+`prepare_tum_smoke.py --holdout-count`. On a second scene (TUM large cabinet, four
+held-out views), accurate coverage within 5 cm was 4.52% gap vs 4.58% sweep despite
+more projected pixels for gap. Paired mean error was 86.65 cm vs 83.67 cm. Even
+measured-depth fusion gave large between-camera residuals, but the identity
+projection recovered measured depths to numerical precision. Do not tune the
+selector to this run before auditing the inter-view geometry and visibility.
+
+```sh
+PYTHONPATH=. python scripts/tum_pose_diagnostic.py cabinet.mcap
+```

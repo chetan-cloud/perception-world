@@ -19,8 +19,8 @@ HOLDOUT = (5.5, 8.5, 11.5, 13.5)
 BUDGET = 3
 
 
-def read_views(path, start_offset=0):
-    wanted = (*SEED, *CANDIDATES, *HOLDOUT)
+def read_views(path, start_offset=0, *, offsets=None):
+    wanted = (*SEED, *CANDIDATES, *HOLDOUT) if offsets is None else tuple(offsets)
     depths = {}
     poses, start = [], None
     with open(path, "rb") as f:
