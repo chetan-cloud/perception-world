@@ -147,3 +147,29 @@ MAE was 11.66 cm, versus 5.83 cm after restricting both frames to smooth
 regions. The textured control had 0.71 cm overall MAE at 53.4 cm motion. These
 controls argue against a simple global pose convention or mirror corruption
 and motivate reporting near/far views and visibility categories separately.
+
+### Held-out visibility reference
+
+The paired photo evaluator preserves its original all-pixel scores. It also
+projects the same three measured RGB-D seed depths into each test camera to
+describe what the seeds already cover. Nearest seed camera translation
+predefines near (≤0.30 m) and far (>0.30 m) views. At each valid test pixel the
+seed projection either agrees within 5 cm, lands in front, lands behind, or is
+missing. The last three cases can reflect visibility, sampling, or pose/depth
+error; none is silently excluded from scoring. Signed counts, interior/edge
+summaries, and each model's scores by reference class appear under
+`visibility`.
+
+The control can run without VGGT or a GPU:
+
+```sh
+python -m perception.reconstruction.visibility gap/measured.npz sweep/measured.npz
+```
+
+On the saved TUM frames, the shared measured seeds agreed within 5 cm on 96.1%
+of valid pixels for the textured near view and 60.1% for the office far view.
+The cabinet near view had 62.1% agreement; its three far views had 33.9%, 14.2%,
+and 11.5%. Adding one measured view (separately for each arm) produced 79.6%
+gap vs 64.4% sweep in the office, and 30.7% gap vs 33.0% sweep in the cabinet.
+These sensor-only checks are not estimates of RGB model accuracy. They
+suggest testing view selection on more scenes before changing the default.

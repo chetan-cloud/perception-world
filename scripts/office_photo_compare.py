@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from perception.capture import Scene
+from perception.reconstruction.visibility import score_visibility
 from perception.reconstruction.benchmark import (
     TUM_FR3_K, compare_depth, fit_similarity, input_correspondences, render_depth,
 )
@@ -24,6 +25,7 @@ def compare(root, *, evaluate_only=False):
             raise ValueError("Inputs and held-out frames must be distinct")
     projections, alignment, runtimes = {}, {}, {}
     truth = None
+    seed_depths, seed_poses = None, None
     for a in arms:
         arm = root/a
         raw = arm/"reconstruction"
@@ -35,7 +37,13 @@ def compare(root, *, evaluate_only=False):
             seed = {k: g[k][:3] for k in ("depth", "confidence", "world_to_camera", "intrinsics", "image_bounds")}
             if g["depth"].shape[0] != 4:
                 raise ValueError(f"Expected exactly four reconstructed views for {a}")
-            x, y = input_correspondences(seed, m["input_depth_m"][:3], m["input_c2w"][:3])
+            input_depths, input_poses = m["input_depth_m"][:3], m["input_c2w"][:3]
+            if seed_depths is None:
+                seed_depths, seed_poses = input_depths, input_poses
+            elif (not np.array_equal(seed_depths, input_depths, equal_nan=True)
+                  or not np.array_equal(seed_poses, input_poses)):
+                raise ValueError("Measured seed maps and poses must match across the arms")
+            x, y = input_correspondences(seed, input_depths, input_poses)
             scale, R, t, residual = fit_similarity(x, y)
             alignment[a] = dict(scale=scale, seed_median_residual_m=float(np.median(residual)))
             z, evaluation_pose = m["heldout_depth_m"], m["heldout_c2w"]
@@ -53,9 +61,10 @@ def compare(root, *, evaluate_only=False):
             projections[a] = np.stack([render_depth(cloud, pose, TUM_FR3_K, d.shape)
                                        for d, pose in zip(z, evaluation_pose)])
     metrics = compare_depth(projections["gap"], projections["sweep"], truth)
+    visibility = score_visibility(seed_depths, seed_poses, truth, heldout_pose, projections)
     return dict(gap=metrics["raw"], sweep=metrics["filtered"], shared_pixels=metrics["shared_pixels"],
                 measured_pixels=metrics["measured_pixels"], heldout_views=len(truth), alignment=alignment,
-                runtime=runtimes, frames=frames)
+                runtime=runtimes, frames=frames, visibility=visibility)
 
 
 if __name__ == "__main__":

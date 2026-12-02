@@ -34,3 +34,6 @@ class OfficePhotoTests(unittest.TestCase):
             self.assertEqual(result["heldout_views"],2)
             self.assertAlmostEqual(result["gap"]["paired"]["mae_m"],0.)
             self.assertEqual(result["sweep"]["coverage"],1.)
+            self.assertEqual(result["visibility"]["strata"], {"near": [0, 1], "far": []})
+            row = result["visibility"]["by_view"][0]["model_by_reference_class"]["gap"]["seed_agrees"]
+            self.assertEqual((row["measured"], row["within_5cm"]), (81, 81))
