@@ -14,11 +14,11 @@ def _epoch(message):
     return message.timestamp.seconds + message.timestamp.nanos * 1e-9
 
 
-def _member(archive, suffix):
-    parts = [m for m in archive.getmembers() if m.isfile() and m.name.endswith(suffix)]
+def _member(index, suffix):
+    parts = [m for m in index if m.name.endswith(suffix)]
     if len(parts) != 1:
         raise ValueError(f"Expected an unambiguous archive member: {suffix}")
-    return archive.extractfile(parts[0])
+    return parts[0]
 
 
 def compare(mcap, trajectory_file, archive_file=None, *, limit=40):
@@ -50,15 +50,17 @@ def compare(mcap, trajectory_file, archive_file=None, *, limit=40):
     if archive_file is not None:
         if not selected_depths:
             raise ValueError("No mirrored depth frames")
-        with tarfile.open(archive_file,"r:gz") as arc:
+        with tarfile.open(archive_file,"r:*") as arc:
+            members = [m for m in arc.getmembers() if m.isfile()]
             stem="/depth.txt"
             depth_index=[]
-            for line in _member(arc,stem).read().decode().splitlines():
+            for line in arc.extractfile(_member(members,stem)).read().decode().splitlines():
                 if line.strip() and not line.startswith("#"):
                     t,path=line.split()[:2]
                     depth_index.append((float(t),"/"+path))
             original_times=np.array([x[0] for x in depth_index])
             matches=[]
+            queued=[]
             for t,png in selected_depths:
                 i=int(np.argmin(np.abs(original_times-t)))
                 dt=abs(float(original_times[i])-t)
@@ -66,7 +68,10 @@ def compare(mcap, trajectory_file, archive_file=None, *, limit=40):
                 if dt > .001:
                     matches.append((dt,False,False))
                     continue
-                actual=_member(arc,depth_index[i][1]).read()
+                queued.append((_member(members,depth_index[i][1]), dt, png))
+            # Read in archive order: avoid seeking backwards repeatedly in gzip.
+            for member,dt,png in sorted(queued,key=lambda item:item[0].offset_data):
+                actual=arc.extractfile(member).read()
                 same_values=np.array_equal(np.asarray(Image.open(io.BytesIO(actual))),
                                            np.asarray(Image.open(io.BytesIO(png))))
                 matches.append((dt,actual==png,bool(same_values)))

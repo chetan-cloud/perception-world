@@ -140,3 +140,10 @@ surface can be an occlusion case; it is not automatically an error in 3D space.
 Report behind/front counts alongside unmasked metrics rather than dropping those
 pixels from reported accuracy. Run the same method on the textured control
 sequence to distinguish a scene-specific failure from a global convention bug.
+
+The first 40 sampled cabinet depth PNGs and camera poses matched the original
+TUM archive and trajectory exactly. On a 3.6 cm cabinet camera move, all-pixel
+MAE was 11.66 cm, versus 5.83 cm after restricting both frames to smooth
+regions. The textured control had 0.71 cm overall MAE at 53.4 cm motion. These
+controls argue against a simple global pose convention or mirror corruption
+and motivate reporting near/far views and visibility categories separately.
