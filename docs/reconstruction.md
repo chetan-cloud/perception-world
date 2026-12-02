@@ -333,3 +333,29 @@ random; no method won consistently, and full rebuilds led all four arms
 on overall accuracy. Keep both policies experimental instead of tuning
 against these same holdouts. Measure a second successive update and
 original-seed drift next.
+
+### Fifth-photo sequential update
+
+Run `python -m scripts.sequential_replay SCENE` with the three-photo
+`seed_only`, four-photo `sweep`, and five-photo `fifth` geometry. The fifth
+RGB input was textured-far frame 328, selected three seconds after the
+fourth sweep input, distinct from all four held-out frames. Only RGB
+entered VGGT. Both updates registered directly to the original three
+predicted seed cameras; the second checked coverage against the first
+merged cloud. The first-step replay matched the previous sweep output.
+
+| Model | Points | All held-out pixels within 5 cm | Gained / lost vs. seed |
+| --- | ---: | ---: | ---: |
+| Three-photo seed | 100,000 | 15.63% | 0 / 0 |
+| Incremental after photo 4 | 103,519 | 16.27% | 6,729 / 0 |
+| Incremental after photo 5 | 104,956 | 16.52% | 9,347 / 0 |
+| Five-photo full rebuild | 100,000 | 21.51% | 159,776 / 97,885 |
+
+The second update admitted 1,437 points, gained 2,618 accurate pixels
+versus the prior incremental result (369 near, 2,249 far), and lost none.
+Existing 3D point positions remained unchanged by design; the zero-pixel
+loss is a measurement on these four holdouts, not a guarantee for other
+views. Full rebuild was substantially better on overall coverage. Point
+counts were not matched, and the replay does not establish generalization
+to other scenes or longer sequences. Next evaluate a predeclared fixed
+budget across both successive updates.
