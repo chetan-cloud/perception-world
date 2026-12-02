@@ -17,6 +17,22 @@ def fixture(views, depth):
 
 
 class IncrementalTests(unittest.TestCase):
+    def test_fixed_sequential_budget_keeps_identical_additions(self):
+        from scripts.sequential_replay import fixed_clouds
+        seed = np.array([[0.,0.,0.],[0.,0.,0.],[1.,0.,0.],[1.,0.,0.],[2.,0.,0.]])
+        fourth,fifth = np.array([[3.,0.,0.]]),np.array([[4.,0.,0.]])
+        for layer in (None,[np.array([0,0,1,1,2])]):
+            first,second = fixed_clouds(seed,fourth,fifth,seed_layers=layer)
+            self.assertEqual((len(first),len(second)),(5,5))
+            np.testing.assert_array_equal(first[-1:],fourth)
+            np.testing.assert_array_equal(second[-2:],np.concatenate((fourth,fifth)))
+            self.assertTrue(all(tuple(p) in set(map(tuple,first[:-1])) for p in second[:-2]))
+        first,second = fixed_clouds(seed,seed[:0],seed[:0])
+        np.testing.assert_array_equal(first,seed)
+        np.testing.assert_array_equal(second,seed)
+        with self.assertRaises(ValueError):
+            fixed_clouds(seed,seed,fifth)
+
     def test_next_update_appends_only_points_from_the_newest_view(self):
         base = fixture(3,2.)
         base["points"] = np.array([[4.,4.,2.],[10.,10.,2.]])

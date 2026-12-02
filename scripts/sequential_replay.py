@@ -6,12 +6,33 @@ from pathlib import Path
 import numpy as np
 
 from perception.reconstruction.benchmark import TUM_FR3_K, fit_similarity, input_correspondences, render_depth
-from perception.reconstruction.incremental import conservative_merge
+from perception.reconstruction.incremental import (
+    compact_redundant_indices, conservative_merge, seed_pixel_layers,
+)
 from perception.reconstruction.visibility import NEAR_METERS
 from scripts.three_seed_ablation import score_transitions
 
 
-def replay(root):
+def fixed_clouds(seed, fourth, fifth, *, seed_layers=None, random_seed=11):
+    """Trim seed points only; keep every accepted point from both updates."""
+    if len(seed) - len(fourth) - len(fifth) < 1:
+        raise ValueError("Fixed budget must retain at least one seed point")
+    rng = np.random.default_rng(random_seed)
+    ids = np.arange(len(seed))
+    retained = []
+    for adds in (fourth,fifth):
+        n = len(ids)-len(adds)
+        if seed_layers is None:
+            keep = np.sort(rng.choice(len(ids),n,replace=False)) if n != len(ids) else np.arange(n)
+        else:
+            keep = compact_redundant_indices(seed[ids],n,seed_layers=[c[ids] for c in seed_layers])
+        ids = ids[keep]
+        retained.append(ids)
+    i4,i5 = retained
+    return np.concatenate((seed[i4],fourth)),np.concatenate((seed[i5],fourth,fifth))
+
+
+def replay(root, *, fixed=False):
     root = Path(root)
     seed, four, five = (root/name for name in ("seed_only","sweep","fifth"))
     keys = ("input_depth_m","input_c2w","heldout_depth_m","heldout_c2w")
@@ -65,8 +86,27 @@ def replay(root):
             if not np.array_equal(prev,next_[:len(prev)]):
                 raise ValueError("Incremental update changed earlier points")
         seed_fit = align(b)
-        orig,p4,p5 = (project(x,seed_fit) for x in (b["points"],first,second))
+        orig = project(b["points"],seed_fit)
         r4,r5 = (project(x["points"],align(x)) for x in (e4,e5))
+        if fixed:
+            original = b["points"]
+            if any(len(m["points"]) != 100000 for m in (b,e4,e5)):
+                raise ValueError("Fixed replay requires 100,000-point seed and full rebuilds")
+            add4,add5 = first[len(original):],second[len(first):]
+
+            def run(**kw):
+                c4,c5 = fixed_clouds(original,add4,add5,**kw)
+                if len(c4) != len(c5) or len(c4) != 100000:
+                    raise ValueError("Fixed point budget was not met")
+                s4,s5 = (project(c,seed_fit) for c in (c4,c5))
+                return dict(first_vs_seed=summary(orig,s4,r4),
+                            second_vs_seed=summary(orig,s5,r5),
+                            second_vs_prior_incremental=summary(s4,s5,r5))
+
+            return dict(point_budget=100000, accepted_update_points=[len(add4),len(add5)],
+                        random={s:run(random_seed=s) for s in (11,29,47)},
+                        projection_aware=run(seed_layers=seed_pixel_layers(b)))
+        p4,p5 = (project(x,seed_fit) for x in (first,second))
         return dict(point_budget="native (not matched)",
                     point_counts=dict(seed=len(b["points"]),incremental4=len(first),
                                       incremental5=len(second),rebuild4=len(e4["points"]),
@@ -80,4 +120,6 @@ def replay(root):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
-    print(json.dumps(replay(p.parse_args().root),indent=2))
+    p.add_argument("--fixed",action="store_true",help="Replay both updates at 100,000 points")
+    a = p.parse_args()
+    print(json.dumps(replay(a.root,fixed=a.fixed),indent=2))
