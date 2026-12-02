@@ -203,3 +203,27 @@ far bin in only two. Two sequences contribute two windows, so these are not
 six independent scenes. Diversity changed the chosen views in one window.
 Keep the fixed sweep as the general default. A paired RGB-only test on
 independent near holdouts is the next check before selecting a local mode.
+
+### Photo-only test of the nearby effect
+
+Two fresh Freiburg3 recordings used the same three RGB seed photos in both
+arms, with a single additional image picked by gap scoring or the midpoint of
+the fixed sweep. Seed targets were 1, 3, and 5 seconds from the first depth
+frame. The additional target was 11 seconds in cabinet and 6 seconds in
+textured far for gap, or 8 seconds in both for the sweep. All four held-outs
+(5.5, 8.5, 11.5, and 13.5 seconds) were kept out of reconstruction and
+alignment. Each scene has one near and three far held-outs. Frozen VGGT-1B on
+the existing Colab T4 reconstructed four RGB photos per arm; measured depth
+and pose were used only for shared-seed alignment and scoring.
+
+| Sequence | Gap near | Sweep near | Gap far | Sweep far | Gap all | Sweep all |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cabinet | 10.90% | 11.35% | 9.82% | 8.95% | 10.09% | 9.55% |
+| Textured far | 24.54% | 23.99% | 15.70% | 15.99% | 17.93% | 18.00% |
+
+Percentages include all valid measured pixels, so missing projections lower
+the score. The nearby winner flipped across scenes and the differences were
+about half a percentage point. This is not sufficient to change the default
+or justify training a new model. Next isolate the model's contribution with a
+matched three-seed-only ablation and per-view alignment/geometry diagnostics
+before trying another pretrained reconstructor.
