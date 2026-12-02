@@ -33,3 +33,55 @@ The upstream VGGT package declares `numpy<2`. Installing it directly into curren
 After setup, restart the Python session once; prepared photos remain on the runtime filesystem. The reconstruction cell restores the source import path after restart. Cell 2b checks imports, the NumPy/PyTorch array bridge, the real three-photo preprocessing tensor shape, and NumPy-specific `pip check` conflicts before loading weights.
 
 Verified in the user's Colab T4 session: NumPy 2.1.3, PyTorch 2.14.1+cu130, OpenCV 4.11.0; preprocessing produced `(3, 3, 518, 518)`, with no remaining NumPy dependency conflicts. An unrelated pre-existing missing `jedi` dependency was reported by IPython. These checks do not establish compatibility of every VGGT demo or validate full model inference.
+
+## CPU cleanup without rerunning VGGT
+
+```sh
+pip install -e '.[refinement]'
+perception-refine runs/room-reconstruction --output runs/room-refined
+```
+
+The filter rejects isolated points using the distance to the sixth neighbor relative to
+the cloud's median spacing and robust dispersion. It keeps the raw export untouched,
+writes a separate PLY and NumPy archive with original point indices, and records the
+source hash, cutoffs, and counts in `refinement.json`. If the proposed removal exceeds
+10% of the cloud, it leaves every point in place. The threshold is in unscaled scene
+units. Compare both clouds from the same views, especially along thin structures.
+This does not fill holes, move surviving points, reject dense floating clusters, or
+validate geometry on unseen views.
+
+## Cross-view diagnostics and independent validation
+
+```sh
+python -m perception.reconstruction.cross_view runs/raw/geometry.npz --output runs/cross-view
+python -m perception.reconstruction.benchmark runs/raw/geometry.npz runs/clean/refined.npz measured.npz
+```
+
+Cross-view checks are diagnostic. They exclude the source camera, reject low-confidence or
+missing neighborhoods, and distinguish points behind predicted surfaces from
+free-space contradictions. Flags require two contrary views and no supporting view.
+VGGT predicts those depth maps jointly; agreement between them is not external validation.
+
+The independent benchmark fits one metric similarity transform on registered depth from
+the input views only, then evaluates both clouds without realigning either on the
+held-out camera. Report coverage and shared-pixel error together; deleting difficult
+pixels can improve an unpaired error without improving the scene.
+
+### Camera-selection replay
+
+Install the optional data reader dependencies (`pip install mcap-protobuf-support scipy`).
+For the RGB-D smoke preparation, also provide FFmpeg and ffprobe. The Voxel51 TUM RGB-D
+MCAP conversion is at https://huggingface.co/datasets/Voxel51/TUM-RGBD, based on the TUM
+benchmark (https://cvg.cit.tum.de/data/datasets/rgbd-dataset).
+
+```sh
+PYTHONPATH=. python scripts/prepare_tum_smoke.py near.mcap /tmp/perception-smoke
+PYTHONPATH=. python scripts/office_view_replay.py office.mcap --output office-results.json
+```
+
+The office replay gives gap-guided selection, a fixed sweep, and each random trial the
+same three added frames. The selector sees candidate poses but not their images or depths
+until it picks a view. It prioritizes empty tiles adjacent to projected geometry and
+penalizes low overlap and long travel. Evaluation uses four separate held-out measured
+depth frames. This is a measured-depth fusion replay using known poses, not a test
+of VGGT performance or a claim about live capture.
