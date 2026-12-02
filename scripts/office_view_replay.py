@@ -12,6 +12,7 @@ from scipy.spatial.transform import Rotation
 
 from perception.reconstruction.benchmark import TUM_FR3_K, camera_points, render_depth
 from perception.reconstruction.next_view import diversity_multiplier, pose_scores
+from perception.reconstruction.visibility import NEAR_METERS, TOLERANCE_METERS
 
 SEED = (1., 3., 5.)
 CANDIDATES = (2., 4., 6., 7., 8., 9., 10., 11., 12., 13.)
@@ -103,10 +104,18 @@ def replay(views):
         selected[f"random_{i:02d}"]=np.random.default_rng(i).choice(CANDIDATES,BUDGET,replace=False).tolist()
     selected["seed_only"]=[]
     depth_total, common_denom=0,0
+    stratum_totals = {"near": 0, "far": 0}
+    heldout_strata = {}
+    seed_positions = np.stack([views[s][1][:3, 3] for s in SEED])
     for h in HOLDOUT:
         truth, c2w, _=views[h]
         valid=np.isfinite(truth)&(truth>0)
-        depth_total+=int(valid.sum())
+        n = int(valid.sum())
+        depth_total += n
+        distance = float(np.linalg.norm(seed_positions - c2w[:3, 3], axis=1).min())
+        stratum = "near" if distance <= NEAR_METERS else "far"
+        stratum_totals[stratum] += n
+        heldout_strata[h] = dict(stratum=stratum, nearest_seed_translation_m=distance, measured_pixels=n)
         render={"seed_only":render_depth(seed,c2w,TUM_FR3_K,truth.shape)}
         for k,ids in selected.items():
             if ids:
@@ -116,14 +125,19 @@ def replay(views):
         common_denom+=int(common.sum())
         for name,d in render.items():
             mask=valid&np.isfinite(d)
-            a=traces.setdefault(name,dict(pixels=0,l1=0.,common_l1=0.))
+            a=traces.setdefault(name,dict(pixels=0,l1=0.,common_l1=0., near=0, far=0))
+            a[stratum] += int((np.abs(d[mask] - truth[mask]) <= TOLERANCE_METERS).sum())
             a["pixels"]+=int(mask.sum())
             a["l1"]+=float(np.abs(d[mask]-truth[mask]).sum())
             a["common_l1"]+=float(np.abs(d[common]-truth[common]).sum())
     if not depth_total or not common_denom:
         raise ValueError("No measured depth or shared projection coverage in held-out views")
     for k,a in traces.items():
-        a.update(coverage=a["pixels"]/depth_total,
+        by_stratum = {s: a.pop(s) for s in stratum_totals}
+        a.update(accurate_coverage_5cm=sum(by_stratum.values()) / depth_total,
+                 accurate_coverage_5cm_by_stratum={s: by_stratum[s] / n if n else None
+                                                   for s, n in stratum_totals.items()},
+                 coverage=a["pixels"]/depth_total,
                  mae_m=a.pop("l1")/max(a["pixels"],1),
                  paired_mae_m=a.pop("common_l1")/max(common_denom,1),
                  selected_offsets=selected[k])
@@ -131,9 +145,15 @@ def replay(views):
     return dict(protocol="Measured-depth replay with known poses; not VGGT or physical capture.",
                 budget=BUDGET,seed_offsets=SEED,candidate_offsets=CANDIDATES,heldout_offsets=HOLDOUT,
                 depth_pixels=depth_total,common_pixels=common_denom,
+                heldout_strata=heldout_strata, measured_pixels_by_stratum=stratum_totals,
+                accurate_tolerance_m=TOLERANCE_METERS, near_max_translation_m=NEAR_METERS,
                 capture_timestamps={s:views[s][2] for s in sorted(views)},
-                gap_log=log,diverse_gap_log=varied_log,methods=traces,random_mean={k:float(np.mean([r[k] for r in random]))
-                for k in ("coverage","mae_m","paired_mae_m")})
+                gap_log=log,diverse_gap_log=varied_log,methods=traces,
+                random_mean={k:float(np.mean([r[k] for r in random]))
+                             for k in ("coverage","mae_m","paired_mae_m","accurate_coverage_5cm")},
+                random_mean_accurate_coverage_5cm_by_stratum={
+                    s: float(np.mean([r["accurate_coverage_5cm_by_stratum"][s] for r in random])) if n else None
+                    for s, n in stratum_totals.items()})
 
 
 if __name__=="__main__":

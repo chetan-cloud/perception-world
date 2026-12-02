@@ -173,3 +173,33 @@ and 11.5%. Adding one measured view (separately for each arm) produced 79.6%
 gap vs 64.4% sweep in the office, and 30.7% gap vs 33.0% sweep in the cabinet.
 These sensor-only checks are not estimates of RGB model accuracy. They
 suggest testing view selection on more scenes before changing the default.
+
+### Equal-budget measured replay across four TUM sequences
+
+The replay now counts the fraction of all valid held-out pixels with a
+projected surface within 5 cm. Missing projections count against this score.
+Near/far use the same 30 cm rule and shared seeds as the photo evaluator.
+The seed-only, gap, diversity, fixed sweep and 16 seeded random methods are
+reported separately. These are sparse measured-depth point renders (stride 3)
+with recorded poses, so the absolute percentages are not comparable to the
+dense seed control above or a photo-only model score.
+
+Use `python -m scripts.office_view_replay INPUT.mcap --start-offset START
+--output result.json`. On the Freiburg3 archive mirror, use
+`fr3_large_cabinet` and `fr3_structure_texture_near` at starts 0 and 17
+seconds; use `fr3_cabinet` and `fr3_structure_texture_far` at start 0.
+
+| Sequence / start | Gap near | Sweep near | Gap far | Sweep far | Gap all | Sweep all | Random all |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Large cabinet / 0 | 21.56% | 17.24% | 9.07% | 9.74% | 11.98% | 11.49% | 12.06% |
+| Large cabinet / 17 | 19.75% | 18.24% | 13.47% | 16.33% | 14.91% | 16.77% | 16.83% |
+| Cabinet / 0 | 10.47% | 10.12% | 10.52% | 8.63% | 10.51% | 9.01% | 9.77% |
+| Textured far / 0 | 28.83% | 27.25% | 22.08% | 22.70% | 23.77% | 23.85% | 24.85% |
+| Textured near / 0 | 14.74% | 12.55% | 11.67% | 11.12% | 12.44% | 11.48% | 12.25% |
+| Textured near / 17 | 10.94% | 8.80% | 8.78% | 8.97% | 9.29% | 8.93% | 9.48% |
+
+Gap selection beat the sweep on the near bin in all six windows, but on the
+far bin in only two. Two sequences contribute two windows, so these are not
+six independent scenes. Diversity changed the chosen views in one window.
+Keep the fixed sweep as the general default. A paired RGB-only test on
+independent near holdouts is the next check before selecting a local mode.
