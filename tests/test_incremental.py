@@ -17,6 +17,17 @@ def fixture(views, depth):
 
 
 class IncrementalTests(unittest.TestCase):
+    def test_next_update_appends_only_points_from_the_newest_view(self):
+        base = fixture(3,2.)
+        base["points"] = np.array([[4.,4.,2.],[10.,10.,2.]])
+        extra = fixture(5,2.)
+        extra["points"] = np.array([[12.,12.,2.],[14.,14.,2.]])
+        extra["source_view"] = np.array([3,4])
+        merged,diag = conservative_merge(base,extra,radius=0)
+        np.testing.assert_array_equal(merged[:2],base["points"])
+        np.testing.assert_allclose(merged[2:],extra["points"][1:],atol=1e-9)
+        self.assertEqual(diag["accepted_points"],1)
+
     def test_compaction_first_preserves_projected_pixel_depth_layers(self):
         points = np.array([[0.,0.,2.],[0.,0.,2.03],[1.,0.,2.],[1.05,0.,2.]])
         base = fixture(3,2.)

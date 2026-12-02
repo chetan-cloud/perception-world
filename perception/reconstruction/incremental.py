@@ -135,20 +135,21 @@ def _neighbors(points, pose, k, depth, bounds, radius):
 
 
 def conservative_merge(base, extended, *, radius=2, relative_margin=.03):
-    """Return the unchanged seed cloud plus fourth-view points in uncovered regions."""
-    if len(base["depth"]) != 3 or len(extended["depth"]) != 4:
-        raise ValueError("Expected three baseline and four extended frames")
+    """Append only newest-view points; always register against the three seed cameras."""
+    if len(base["depth"]) != 3 or len(extended["depth"]) < 4:
+        raise ValueError("Expected three anchor frames and at least one new frame")
     if radius < 0 or relative_margin < 0 or not np.isfinite(relative_margin):
         raise ValueError("Invalid visibility controls")
     original = np.asarray(base["points"])
     scale, rot, trans, residual = shared_seed_alignment(base, extended)
-    candidate = extended["points"][extended["source_view"] == 3] @ rot.T * scale + trans
-    p4 = camera_to_world(extended["world_to_camera"][3])
-    p4[:3,3] = scale * (rot @ p4[:3,3]) + trans
-    p4[:3,:3] = rot @ p4[:3,:3]
-    k4 = extended["intrinsics"][3]
-    z4 = render_depth(original,p4,k4,extended["depth"][3].shape)
-    ids, _, old = _neighbors(candidate,p4,k4,z4,extended["image_bounds"][3],radius)
+    newest = len(extended["depth"])-1
+    candidate = extended["points"][extended["source_view"] == newest] @ rot.T * scale + trans
+    camera = camera_to_world(extended["world_to_camera"][newest])
+    camera[:3,3] = scale * (rot @ camera[:3,3]) + trans
+    camera[:3,:3] = rot @ camera[:3,:3]
+    k = extended["intrinsics"][newest]
+    z = render_depth(original,camera,k,extended["depth"][newest].shape)
+    ids, _, old = _neighbors(candidate,camera,k,z,extended["image_bounds"][newest],radius)
     in_gap = np.zeros(len(candidate),bool)
     in_gap[ids] = ~np.isfinite(old)
     rejected = np.zeros(len(candidate),bool)
