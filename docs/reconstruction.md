@@ -227,3 +227,28 @@ about half a percentage point. This is not sufficient to change the default
 or justify training a new model. Next isolate the model's contribution with a
 matched three-seed-only ablation and per-view alignment/geometry diagnostics
 before trying another pretrained reconstructor.
+
+### Marginal value of a fourth photo
+
+`python -m scripts.three_seed_ablation SCENE --evaluate-only` reproduces the
+scores from the three saved geometries (actual three-photo baseline, gap,
+sweep). Run without that flag to build only the baseline; the four-photo arms
+are reused. Metrics use the same held-out measured pixels and 5 cm tolerance
+as the paired test. Gains count newly correct pixels; losses count pixels
+that were correct in the three-photo baseline but no longer meet that
+criterion. Neither metric is used at inference.
+
+| Sequence | Arm | Three-photo coverage | Four-photo coverage | Newly correct | No longer correct |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Cabinet | Gap | 8.88% | 10.09% | 81,207 | 68,342 |
+| Cabinet | Sweep | 8.88% | 9.55% | 74,631 | 67,491 |
+| Textured far | Gap | 15.63% | 17.93% | 113,454 | 89,285 |
+| Textured far | Sweep | 15.63% | 18.00% | 116,946 | 91,945 |
+
+The fourth photo improved net accurate coverage in both scenes but changed
+many formerly accurate pixels. It does not just fill holes: the reconstructor
+re-estimates the whole scene, and the three-seed alignment can shift between
+arms. Preserve the raw baseline. Next, try an input-only, shared-seed
+registration followed by conservative incremental fusion, and evaluate how
+much previous accuracy it retains versus full reconstruction. Keep fixed
+sweep as the default and the pretrained model frozen.
