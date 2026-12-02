@@ -359,3 +359,28 @@ views. Full rebuild was substantially better on overall coverage. Point
 counts were not matched, and the replay does not establish generalization
 to other scenes or longer sequences. Next evaluate a predeclared fixed
 budget across both successive updates.
+
+### Fixed-budget sequential replay
+
+Run `python -m scripts.sequential_replay SCENE --fixed`. At the two
+updates, reserve exactly 3,519 and 1,437 slots for identical previously
+accepted points, retiring only seed points. Keep all fourth-view additions
+during the fifth-view update. Compare three deterministic random draws
+(11, 29, 47) with the existing projection-aware policy. This isolates
+eviction: candidate selection is held fixed from the native replay, not
+recomputed against each compacted cloud. Both stages and full rebuilds are
+100,000 points; existing source clouds were not edited.
+
+| Stage | Random accuracy / lost vs. seed | Projection accuracy / lost vs. seed | Rebuild accuracy |
+| --- | ---: | ---: | ---: |
+| Photo 4 | 15.84% / 4,528 | 16.04% / 2,455 | 18.00% |
+| Photo 5 | 15.92% / 6,339 | 16.16% / 3,793 | 21.51% |
+
+After photo 5, the projection-aware policy lost 1,338 pixels that had been
+accurate after its fourth-photo result and gained 2,638; random removal
+lost 1,812 and gained 2,639 on average. Projection-aware near/far accuracy
+was 22.45% / 14.05%, versus 22.06% / 13.86% for random and 26.18% /
+19.94% for the full rebuild. Accuracy uses a 5 cm threshold. Evidence is
+one textured scene and does not reverse the prior mixed cabinet result.
+Next evaluate fusion of agreeing overlapping geometry against append-only
+updates and full rebuilds, keeping the budget fixed.
