@@ -125,3 +125,18 @@ selector to this run before auditing the inter-view geometry and visibility.
 ```sh
 PYTHONPATH=. python scripts/tum_pose_diagnostic.py cabinet.mcap
 ```
+
+### Audit source data and visibility before scoring wide viewpoints
+
+```sh
+PYTHONPATH=. python scripts/tum_mirror_check.py cabinet.mcap cabinet-groundtruth.txt --archive cabinet.tgz
+PYTHONPATH=. python scripts/tum_pose_diagnostic.py cabinet.mcap
+```
+
+Use the original TUM files for the mirror comparison. The diagnostic separates 3x3
+smooth depth neighborhoods from depth edges and invalid-neighbor borders, and
+reports projected coverage and signed disagreements. Depth behind the measured
+surface can be an occlusion case; it is not automatically an error in 3D space.
+Report behind/front counts alongside unmasked metrics rather than dropping those
+pixels from reported accuracy. Run the same method on the textured control
+sequence to distinguish a scene-specific failure from a global convention bug.

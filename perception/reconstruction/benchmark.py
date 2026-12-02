@@ -137,6 +137,45 @@ def evaluate(geometry, refined, sample):
     return result
 
 
+
+def depth_regions(measured, *, abs_step_m=.025, relative_step=.01):
+    """Separate locally smooth valid pixels from depth edges and missing-data boundaries."""
+    measured=np.asarray(measured,float)
+    if measured.ndim!=2 or min(measured.shape)<3:
+        raise ValueError("Expected a 2D depth map at least 3x3")
+    if abs_step_m < 0 or relative_step < 0:
+        raise ValueError("Depth thresholds must be nonnegative")
+    valid=np.isfinite(measured)&(measured>0)
+    neighborhoods=np.lib.stride_tricks.sliding_window_view(measured,(3,3))
+    ok=np.isfinite(neighborhoods)&(neighborhoods>0)
+    spread=np.where(ok,neighborhoods,-np.inf).max(axis=(-2,-1)) - np.where(ok,neighborhoods,np.inf).min(axis=(-2,-1))
+    threshold=np.maximum(abs_step_m, relative_step*measured[1:-1,1:-1])
+    interior=np.zeros_like(valid)
+    interior[1:-1,1:-1]=ok.all(axis=(-2,-1)) & (spread<=threshold)
+    return interior, valid & ~interior
+
+
+def visibility_summary(projected, measured, *, tolerance_m=.05):
+    """Report signed residuals by target region, retaining undecidable samples in the counts."""
+    projected, measured = np.asarray(projected,float), np.asarray(measured,float)
+    if projected.shape!=measured.shape or tolerance_m<=0:
+        raise ValueError("Expected matching depth images and a positive tolerance")
+    interior, boundary=depth_regions(measured)
+    active=np.isfinite(projected)&(projected>0)
+    report={}
+    for label,region in (("all",interior|boundary),("interior",interior),("edge_or_missing_neighbor",boundary)):
+        matched=region & active
+        z=projected[matched]-measured[matched]
+        count=int(region.sum())
+        report[label]=dict(measured=count, projected=int(matched.sum()),
+            within_tolerance=int((np.abs(z)<=tolerance_m).sum()),
+            in_front=int((z< -tolerance_m).sum()),
+            behind=int((z> tolerance_m).sum()),
+            mae_m=float(np.abs(z).mean()) if len(z) else None,
+            bias_m=float(z.mean()) if len(z) else None,
+            coverage=float(matched.sum()/count) if count else None)
+    return report
+
 if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("geometry"); p.add_argument("refined"); p.add_argument("sample")

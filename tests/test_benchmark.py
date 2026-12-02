@@ -35,3 +35,26 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(r['raw']['paired']['mae_m'],0.)
         self.assertEqual(r['filtered']['paired']['mae_m'],0.)
         self.assertEqual(r['filtered']['accurate_coverage']['within_5cm'],.5)
+
+
+class VisibilityTests(unittest.TestCase):
+    def test_edge_and_missing_depth_are_not_smooth_interior(self):
+        from perception.reconstruction.benchmark import depth_regions, visibility_summary
+
+        truth=np.full((9,9),2.)
+        truth[:,5:]=3.
+        truth[2,2]=0.
+        interior,boundary=depth_regions(truth)
+        self.assertFalse(interior[4,4])
+        self.assertTrue(boundary[4,4])
+        self.assertFalse(interior[2,3])
+        self.assertTrue(interior[6,2])
+        estimate=truth.copy()
+        estimate[6,2]=2.2
+        estimate[6,3]=1.8
+        estimate[7,2]=np.inf
+        stats=visibility_summary(estimate,truth)
+        self.assertEqual(stats["interior"]["behind"],1)
+        self.assertEqual(stats["interior"]["in_front"],1)
+        self.assertEqual(stats["interior"]["measured"]-stats["interior"]["projected"],1)
+        self.assertEqual(stats["edge_or_missing_neighbor"]["in_front"],0)
