@@ -277,3 +277,30 @@ not a guarantee for new views or sequential updates; the full rerun still
 has higher total coverage. Incremental uses the baseline plus up to 5,426
 points, while full reruns are capped at 100,000. A matched point budget and
 a second incremental update should be tested before changing the pipeline.
+
+### Equal-point-budget replay
+
+Run `python -m scripts.incremental_replay SCENE --matched`. Both outputs
+were fixed at 100,000 points. Within each scene, reserve the smaller number
+of accepted additions across arms, capped at 5,000, and select the same
+remaining source points for both incremental arms. Three fixed random
+draws (11, 29, 47) measure sensitivity to which points are kept. No measured
+test data participates in sampling. The native-budget results are also saved
+and matched the prior replay exactly.
+
+| Scene / arm | Reserved | Incremental 5 cm accuracy | Full rebuild | Incremental losses vs original |
+| --- | ---: | ---: | ---: | ---: |
+| Cabinet / gap | 3,014 | 9.00% | 10.09% | 2,431 |
+| Cabinet / sweep | 3,014 | 8.82% | 9.55% | 2,431 |
+| Textured far / gap | 1,782 | 15.81% | 17.93% | 2,314 |
+| Textured far / sweep | 1,782 | 15.74% | 18.00% | 2,314 |
+
+Means over three draws; near/far and both baseline comparisons are in
+Colab's matched-budget output. Adding points lost zero accurate pixels
+relative to the reduced shared subset, but trimming the original cloud
+cost about 2,300 to 2,400 previously accurate pixels per arm. The full
+rebuild still led on overall, near and far accuracy; it replaced far more
+originally accurate pixels in the process. Do not default to random
+eviction for incremental updates. Keep identity preservation and fidelity
+as separate metrics. Test spatial redundancy-aware compaction before
+recommending a fixed-budget update loop.
