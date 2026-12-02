@@ -4,6 +4,41 @@ import numpy as np
 from .benchmark import camera_points, fit_similarity, render_depth
 
 
+def compact_redundant_indices(points, keep):
+    """Trim closest neighbors first, retaining a distinct witness per removal.
+
+    The same retained point can witness several deletions, but a witness can
+    never itself be deleted. Selection uses only the original cloud.
+    """
+    points = np.asarray(points)
+    if (points.ndim != 2 or points.shape[1] != 3 or not 1 <= keep <= len(points)
+            or not np.isfinite(points).all()):
+        raise ValueError("Expected finite XYZ points and a valid keep count")
+    ids = np.arange(len(points))
+    if keep == len(points):
+        return ids
+    from scipy.spatial import cKDTree
+
+    distances, neighbors = cKDTree(points).query(points, k=2)
+    # With co-located points the first hit need not be the query point.
+    column = (neighbors[:, 0] == ids).astype(int)
+    witness = neighbors[ids, column]
+    order = np.lexsort((ids, distances[ids, column]))
+    removed = np.zeros(len(points), dtype=bool)
+    protected = np.zeros(len(points), dtype=bool)
+    remaining = len(points) - keep
+    for i in order:
+        j = witness[i]
+        if protected[i] or removed[j]:
+            continue
+        removed[i] = True
+        protected[j] = True
+        remaining -= 1
+        if remaining == 0:
+            return ids[~removed]
+    raise ValueError("Budget requires more removals than nearest witnesses allow")
+
+
 def camera_to_world(w2c):
     pose = np.eye(4)
     pose[:3, :3] = w2c[:, :3].T

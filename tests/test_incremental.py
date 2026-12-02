@@ -2,7 +2,9 @@ import unittest
 
 import numpy as np
 
-from perception.reconstruction.incremental import conservative_merge, shared_seed_alignment
+from perception.reconstruction.incremental import (
+    compact_redundant_indices, conservative_merge, shared_seed_alignment,
+)
 
 
 def fixture(views, depth):
@@ -15,6 +17,18 @@ def fixture(views, depth):
 
 
 class IncrementalTests(unittest.TestCase):
+    def test_compaction_keeps_witnesses_and_isolated_points(self):
+        points = np.array([[0.,0.,0.],[0.,0.,0.],[1.,0.,0.],[1.01,0.,0.],[20.,0.,0.]])
+        keep = compact_redundant_indices(points,3)
+        self.assertEqual(len(keep),3)
+        self.assertIn(4,keep)
+        self.assertEqual(sum(i in keep for i in (0,1)),1)
+        self.assertEqual(sum(i in keep for i in (2,3)),1)
+        np.testing.assert_array_equal(keep,compact_redundant_indices(points,3))
+        np.testing.assert_array_equal(compact_redundant_indices(points,5),np.arange(5))
+        with self.assertRaises(ValueError):
+            compact_redundant_indices(points,0)
+
     def test_registration_uses_predicted_seed_scale(self):
         b,e = fixture(3,2.),fixture(4,1.)
         scale,rot,t,residual = shared_seed_alignment(b,e)

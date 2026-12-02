@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from perception.reconstruction.benchmark import TUM_FR3_K, fit_similarity, input_correspondences, render_depth
-from perception.reconstruction.incremental import conservative_merge
+from perception.reconstruction.incremental import compact_redundant_indices, conservative_merge
 from perception.reconstruction.visibility import NEAR_METERS
 from scripts.three_seed_ablation import score_transitions
 
@@ -31,7 +31,7 @@ def matched_indices(seed_count, full_counts, addition_counts, *, cap=100000,
     return shared, full, new, budget, reserved
 
 
-def replay(root, *, matched=False):
+def replay(root, *, matched=False, redundant=False):
     root = Path(root)
     paths = {arm:root/arm/"reconstruction"/"geometry.npz" for arm in ("seed_only","gap","sweep")}
     params = ("input_depth_m","input_c2w","heldout_depth_m","heldout_c2w")
@@ -76,23 +76,39 @@ def replay(root, *, matched=False):
             clouds[arm] = (merged[len(base["points"]):],full,full_fit)
             report[arm] = dict(merge=diagnostics,scores=summarize(
                 seed_projection,project(merged,base_fit),project(full,full_fit)))
-        if matched:
+        if matched or redundant:
             original = base["points"]
             draws = []
+            redundancy = []
+            redundancy_geometry = None
             for seed in (11,29,47):
                 keeps, full_ids, add_ids, budget, reserved = matched_indices(
                     len(original),[len(c[1]) for c in clouds.values()],
                     [len(c[0]) for c in clouds.values()],random_seed=seed)
                 shared = original[keeps]
                 shared_projection = project(shared,base_fit)
-                by_arm = {}
+                if redundant and redundancy_geometry is None:
+                    retained = original[compact_redundant_indices(original, len(keeps))]
+                    redundancy_geometry = retained, project(retained,base_fit)
+                by_arm, redundant_arms = {}, {}
                 for i, (arm,(adds,full,full_fit)) in enumerate(clouds.items()):
-                    inc = project(np.concatenate((shared,adds[add_ids[i]])),base_fit)
+                    additions = adds[add_ids[i]]
+                    inc = project(np.concatenate((shared,additions)),base_fit)
                     rebuilt = project(full[full_ids[i]],full_fit)
                     by_arm[arm] = dict(vs_original=summarize(seed_projection,inc,rebuilt),
                                       vs_shared_subset=summarize(shared_projection,inc,rebuilt))
+                    if redundant:
+                        retained, retained_projection = redundancy_geometry
+                        dense_inc = project(np.concatenate((retained,additions)),base_fit)
+                        redundant_arms[arm] = dict(
+                            vs_original=summarize(seed_projection,dense_inc,rebuilt),
+                            vs_shared_subset=summarize(retained_projection,dense_inc,rebuilt))
                 draws.append(dict(seed=seed,budget=budget,reserved=reserved,arms=by_arm))
+                if redundant:
+                    redundancy.append(dict(seed=seed,budget=budget,reserved=reserved,arms=redundant_arms))
             report["matched_budget"] = draws
+            if redundant:
+                report["redundancy_aware_budget"] = redundancy
     return report
 
 
@@ -100,5 +116,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
     p.add_argument("--matched",action="store_true",help="Replay three fixed matched-budget subsets")
+    p.add_argument("--redundant",action="store_true",
+                   help="Also compare geometry-aware eviction with the same additions")
     a = p.parse_args()
-    print(json.dumps(replay(a.root, matched=a.matched),indent=2))
+    print(json.dumps(replay(a.root, matched=a.matched, redundant=a.redundant),indent=2))
