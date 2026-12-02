@@ -252,3 +252,28 @@ arms. Preserve the raw baseline. Next, try an input-only, shared-seed
 registration followed by conservative incremental fusion, and evaluate how
 much previous accuracy it retains versus full reconstruction. Keep fixed
 sweep as the default and the pretrained model frozen.
+
+### Incremental fourth-view replay
+
+`python -m scripts.incremental_replay SCENE` reuses saved geometry on CPU.
+It fits a similarity from jointly confident shared RGB-derived seed
+predictions, then keeps the seed cloud intact and considers only points
+attributed to the fourth photo. A 5×5 neighborhood in the fourth view must
+be uncovered, and a candidate is rejected if it would render over a known
+surface from a seed camera beyond the 3% depth margin. Measured inputs
+calibrate evaluation coordinates only; held-out data scores the result.
+
+| Scene | Fourth view | New points kept | Newly accurate pixels | Previously accurate pixels lost | Incremental coverage | Full rerun coverage |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Cabinet | Gap | 5,426 | 6,477 | 0 | 9.49% | 10.09% |
+| Cabinet | Sweep | 3,014 | 1,792 | 0 | 9.05% | 9.55% |
+| Textured far | Gap | 1,782 | 4,132 | 0 | 16.02% | 17.93% |
+| Textured far | Sweep | 3,519 | 6,729 | 0 | 16.27% | 18.00% |
+
+The baseline was 8.88% (cabinet) and 15.63% (textured far).
+All four merges improved held-out coverage at 5 cm, without losing any
+previously accurate pixels in these eight held-out camera views. This is
+not a guarantee for new views or sequential updates; the full rerun still
+has higher total coverage. Incremental uses the baseline plus up to 5,426
+points, while full reruns are capped at 100,000. A matched point budget and
+a second incremental update should be tested before changing the pipeline.
