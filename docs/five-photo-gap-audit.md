@@ -99,3 +99,15 @@ baseline, with 19 of 23 checkable locations agreeing; kept separate.
 The wider follow-up is exposed as an optional viewer layer: pass
 `--extra OUTPUT/two_pairs.npz`, then toggle or highlight Photo-match fill.
 The patch never replaces existing points or changes mesh faces.
+
+### Rectified stereo control
+
+`scripts/room_rectified_stereo_fill.py` tries a separate rectified stereo
+algorithm on the same five images. The two stereo pair arm fills 2,528
+pixels beyond the dense photo-match layer but agrees at only 8 of 15
+checkable locations. The original-anchor arm fills 1,693 with 9 of 12
+agreeing. The cross-cue check (`scripts/room_gap_cross_cue_check.py`) narrows
+the stereo points to those consistent with optical correspondence in both
+3D and RGB. It adds 85–986 pixels depending on proximity, but none of the
+one to five checkable new points agree for any radius. None of these
+variants are promoted to the viewer.
