@@ -711,3 +711,37 @@ results don't justify a new default or unblurring anything. Keep the
 fixed sweep and gather independent scenes before ranking automated
 capture directions. Separately, test a wider target-aware sweep with
 currently verified overlap as a veto rather than a dominant score.
+
+### One camera jump versus two smaller moves
+
+Run `python -m scripts.lmo_capture_steps lmo_test_bop19.zip` (use
+`--export DIR` for the point arrays used in the matched-view figure).
+Use fixed paths 58 → 415 → 47 and 126 → 589 → 652, with midpoints
+chosen from calibration poses before loading depth and masks. Both
+arms use the same seed, final frame and held-out cameras. The first
+path is 27.8 cm direct versus 10.6 cm + 19.3 cm; the second is
+42.8 cm direct versus 31.0 cm + 12.9 cm. These are simulated
+capture orders in a static real scene, not an online tracking test.
+
+Replay adds 300 new measured object samples per arm; the two-move
+arm splits the points evenly and rejects endpoint points within 7 mm
+of the full midpoint observation. All arms keep the same source
+points and leave them unmoved. The test assumes known poses and
+instance masks and does not infer registration or blend surfaces.
+
+| Seed / object | One jump | Two moves |
+| --- | ---: | ---: |
+| 58 / 8 | 115.3 | 155.7 |
+| 58 / 10 | 71.3 | 147.3 |
+| 126 / 8 | 438.7 | 237.7 |
+| 126 / 10 | 113.0 | 119.0 |
+
+Values are newly accurate pixels within 2.5 cm from held-out cameras,
+averaged over draws 11, 29 and 47 at equal budgets. No previously
+accurate pixels were lost. More smaller moves won three cases, but
+the direct jump won substantially in the fourth. The smaller motions
+did not guarantee same-object overlap: three first legs had zero
+depth-agreeing projected pixels and the fourth had eleven. No path
+supports a claim that short moves alone solve registration or seams.
+Prefer checking actual overlap on each capture before attempting
+fusion; keep the default and blur criteria unchanged.
