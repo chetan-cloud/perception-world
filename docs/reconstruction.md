@@ -999,3 +999,63 @@ had zero transparent cells at five orbit angles and could be disabled
 to see missing geometry. This meets the tested presentation criterion,
 not the geometry accuracy goal. Entirely unseen sides cannot be
 verified from the fixed five views.
+
+#### Object-connected mesh, without blur
+
+The viewer keeps the 531,485 original dots. It adds triangles only
+inside matched object instances; the point cloud remains available by
+itself and the generated patches can be inspected by stable object ID.
+`scripts/rgb_object_mesh.py MODEL PHOTOS RECONSTRUCTION OUTPUT_NPZ`
+accepts a compatible posed two-to-five-view capture, common camera
+intrinsics, and an RGB-derived point cloud. Use
+`--intrinsics CALIBRATION_NPY` if calibration is not embedded.
+The Mip-NeRF benchmark runner is `scripts/mipnerf_object_mesh.py`.
+It uses the [Kalray ONNX export of YOLOv8n-seg](https://huggingface.co/Kalray/yolov8n-seg)
+(checkpoint SHA-256 aaa517ec9fd9a2e4e931109b372a14d952ca02cebb67d086a2666fd360502793).
+No specific object masks are drawn by hand. Reciprocal 3D reprojection
+links labels across views; constrained triangulation rejects faces
+crossing instance masks, depth discontinuities, and corroborating
+visibility conflicts. Mesh colors come from the source pixels.
+
+The original room produced 23,085 triangles in six matched instances.
+Gap-only composition added 3,101 pixels at the withheld 4671 view;
+sparse agreement rose from 3,141 to 3,146 of 4,334. Existing pixels
+were not displaced in this diagnostic. This does not close every
+surface or verify all object labels. On the separate five-photo TUM
+fixture the detector found no eligible object masks, and the wrapper
+correctly produced zero triangles. This is a general input interface,
+not a general-purpose detector for every scene. Open-set object
+segmentation and stronger depth completion are outstanding.
+
+#### Generated views: initial benchmark and random camera loop
+
+A first masked generative view used three of the real images as
+appearance references and a room rendering at the withheld DSCF4671 pose
+as the camera guide. The generated view looked coherent in isolation,
+but matched held-out features moved by 12.82 pixels median at 779×519.
+A similarity fit using only the known render anchors did not fix this;
+generated gap RGB error was 27.31/255 before registration, 25.98 after,
+versus 17.26 for a simple 2D inpainting control. No new 3D points were
+accepted from that first view. Evaluate with `scripts/check_generated_room_view.py`.
+
+`scripts/room_novel_camera_seeds.py` creates reproducible, slightly
+perturbed cameras between real input poses, plus a magenta gap render
+and the exact pose for each seed. `scripts/ground_room_novel_points.py`
+uses the untouched real input photos to triangulate candidate features
+that the generated gap highlights. A candidate must match at least two
+real photos, pass real-view parallax/reprojection checks, and reproject
+to the registered virtual view. It records actual RGB from the original
+photos; visual-only generated color is separate.
+
+First random test (seed 101): 85 registered-render anchor matches, 58
+registration inliers, 92 proposed gap tracks, 39 with matches in at
+least two real photos, and 8 candidate 3D points surviving triangulation
+and target-pose checks. No triangles were accepted from this pass;
+this is not a gap-free scene. Larger coverage or separate inferred
+preview geometries must be audited against original views. Distinguish
+a complete generated image or look from a verified reconstruction.
+
+A second seeded virtual camera (378) also passed anchor registration,
+but only 2 of 98 proposed gap feature tracks survived real-view
+triangulation and target-pose checks. Neither random-view run generated
+a connected, validated new surface.
