@@ -111,3 +111,37 @@ the stereo points to those consistent with optical correspondence in both
 3D and RGB. It adds 85–986 pixels depending on proximity, but none of the
 one to five checkable new points agree for any radius. None of these
 variants are promoted to the viewer.
+
+## Frozen transfer tests
+
+Do not use the living-room holdout photographs as a blind benchmark after
+repeated development decisions. Freeze pipeline and settings, then compare
+without retuning on whole held-out scenes.
+
+- **Kitchen:** [Mip-NeRF 360](https://jonbarron.info/mipnerf360/) kitchen
+  sequence. Specify the first filename block before reviewing pictures:
+  inputs DSCF0656/0659/0662/0665/0668; holdouts DSCF0657/0661/0667. Use
+  `python -m scripts.frozen_five_photo_benchmark FIXTURE ONNX OUTPUT`.
+  Fixture contains `benchmark.json` with `scene`, `inputs`, and `heldout`,
+  and `inputs/` and `withheld/` with JPGs; only `withheld/cameras.bin` is
+  read during inference for fixed intrinsics, without using reference poses
+  or tracks. Post-inference evaluation also needs `images.bin` and
+  `points3D.bin` in `withheld/`. The transfer test evaluates gap recovery,
+  not instance meshing.
+- **Temple:** [Middlebury templeSparseRing](https://vision.middlebury.edu/mview/data/)
+  is a new simpler object. Use the same first, fourth, seventh, tenth, and
+  thirteenth images, identical silhouette thresholds, and no published
+  visual hull or bounding box. Strict IoU is 87.68%; expanding the mask
+  by 2 px lowers it to 85.06%, while contracting improves it to 89.26%.
+  The widening tradeoff repeats beyond the dinosaur.
+
+Kitchen, three held-outs at a 3×3 rendering footprint, exact frozen settings:
+| Layer available | Render coverage | Sparse depth agreement within 2% | Checkable new pixels that agree |
+| --- | ---: | ---: | ---: |
+| Base reconstruction | 40.47% | 20.58% | n/a |
+| Plus learned fill | 75.26% | 48.17% | 4,947 / 9,352 (52.90%) |
+| Plus real photo matches | 77.03% | 49.99% | 326 / 334 (97.60%) |
+
+The higher-confidence matching layer transferred. The broad learned fill
+substantially increases rendered coverage but is much less trustworthy on
+the fresh scene. Mark it as inferred; do not optimize to pixel coverage.

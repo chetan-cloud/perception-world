@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 
 def load_cameras(path):
     cams = []
-    for line in (path / "dinoSR_par.txt").read_text().splitlines()[1:]:
+    for line in next(path.glob("*_par.txt")).read_text().splitlines()[1:]:
         name, *values = line.split()
         k, r, t = np.split(np.array(values, np.float64), [9, 18])
         k, r = k.reshape(3, 3), r.reshape(3, 3)
@@ -125,7 +125,8 @@ def main():
     cams = load_cameras(args.source)
     # Fixed by angular spacing alone, not held-out quality.
     chosen = [0, 3, 6, 9, 12]
-    good = set((args.source/'dinoSR_good_silhouette_images.txt').read_text().split())
+    good_file=next(args.source.glob('*_good_silhouette_images.txt'),None)
+    good=set(good_file.read_text().split()) if good_file else {c[0] for c in cams}
     inputs = [(cams[i],mask(read(args.source,cams[i][0]))) for i in chosen]
     center, radius = box(inputs)
     n=args.grid
@@ -154,7 +155,8 @@ def main():
     sample=[1,7,11,14]
     sheet=Image.new('RGB',(1280,770),(18,23,34))
     draw=ImageDraw.Draw(sheet)
-    draw.text((18,14),'Five-view dinosaur · real withheld photos vs. inferred 3D hull',fill='white')
+    title='Dinosaur' if cams[0][0].startswith('dino') else 'Temple'
+    draw.text((18,14),f'{title} · five-view hull vs. real withheld photos',fill='white')
     for col, label in enumerate(['Withheld photo','Strict five-view hull','Narrow gap fill (+2 px)']):
         draw.text((col*420+18,45),label,fill='white')
     for i,cam in enumerate(cams):
@@ -174,8 +176,8 @@ def main():
                 sheet.paste(im,(k*420+18,j*163+72))
             draw.text((23,j*163+75),cam[0],fill='white')
     draw.text((18,737),'Green: matches silhouette   |   Red: missing object   |   Yellow: fill spills outside silhouette',fill='white')
-    sheet.save(args.output/'Dinosaur - five photo gap test.png')
-    np.savez_compressed(args.output/'dino-five-view-surfaces.npz', **{k:v[0] for k,v in volumes.items()})
+    sheet.save(args.output/(title+' - five photo gap test.png'))
+    np.savez_compressed(args.output/'five-view-surfaces.npz', **{k:v[0] for k,v in volumes.items()})
     report=dict(input_frames=[cams[i][0] for i in chosen], excluded_scoring_frames=sorted(set(c[0] for c in cams)-good),
                 voxel_m=step,
                 results={name: dict(voxels=volumes[name][1],quads=len(volumes[name][0]),**summary(r), by_frame=r)
