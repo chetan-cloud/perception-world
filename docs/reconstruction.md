@@ -1075,3 +1075,52 @@ disagreed at the 2% threshold. The narrow method improved alignment, not
 3D validation; neither texture proposal was promoted into the default
 scene. Move on to pose-specific generation or stronger geometry rather
 than repeating the same 2D inpaint.
+
+#### Multi-view learned-depth completion
+
+`scripts/learned_depth_gap_loop.py MODEL DATASET OUTPUT --scene room|tum`
+tests the [Depth Anything V2 Small ONNX export](https://huggingface.co/onnx-community/depth-anything-v2-small)
+on CPU. Fit inverse depth to input-only RGB-derived geometry, then require
+agreement across other photos and reject conflicts with known geometry.
+The selectable strict tier also needs a nearby existing depth anchor in
+another source; the broader tier may rely on matching learned predictions
+in two other cameras. These predictions are correlated and not sensor
+measurements. Both tiers keep colors from original pictures and render
+only to gaps where prior geometry is absent. No synthetic RGB or blur.
+
+Results from multiple settings are exploratory, selected using the same
+held-out captures; do not read them as a final independently selected
+model result. On the living room, the tested viewer's fixed edge-guided
+518-pixel, sigma-12, 4% configuration raised render coverage from 70.9%
+to 86.5%, and agreement at sparse reference depths from 70.3% to 75.4%
+within 2%. The 6% configuration had higher coverage but more disagreements.
+On the recorded TUM scene at the same 3×3 footprint, valid sensor pixels
+within 5 cm went from 41.46% to 69.64% with the strongest attempted
+edge-guided 728-pixel setting, while rendered coverage rose from 54.89%
+to 90.49%. About 79.2% of newly covered sensor pixels agreed within
+5 cm. It did not overwrite prior depths in the evaluation compositor.
+
+The higher-resolution edge-aware fit helped TUM more than the smaller
+edge-aware model; requiring two resolutions to agree increased selectivity
+but did not beat the best TUM setting. Texture gating further reduced
+coverage while rejecting some false matches. See output reports for all
+thresholds, split anchor validation, and checks per image.
+
+`scripts/mesh_depth_proposals.py` confirms that the inferred points can be
+connected inside the six frozen instance masks. The wide inferred mesh
+created 27,175 triangles (original: 23,085); most additional withheld
+coverage already came from the inferred points, with only 751 more
+pixels from the mesh on top. The viewer keeps the earlier object meshes
+and makes the new inferred dots optional.
+
+A harder four-photo cabinet capture failed RGB-only pose estimation.
+Even supplying the recorded input poses did not make RGB-depth anchors
+good enough to align the learned prior reliably. Providing sparse
+recorded **input** sensor depth as a diagnostic control allowed the
+prior to improve, but that is not an RGB-only result. The control scripts
+are `tum_pose_control.py` and `tum_sparse_sensor_anchor_control.py`.
+Do not skip the registration/anchor confidence gate on arbitrary photos.
+
+Build the no-blur experimental viewer with
+`python scripts/learned_depth_viewer/build.py BASELINE_GEOMETRY DARK_ADDITIONS AUTO_DARK
+OBJECT_MESH WIDE_POINTS ANCHORED_POINTS OUTPUT_HTML`.
