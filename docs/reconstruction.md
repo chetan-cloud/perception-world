@@ -871,3 +871,27 @@ RGB error on pixels rendered by both systems did not consistently improve (see
 report). Mid-view render shows more coherent chair and floor details,
 but large gaps persist on the tabletop and dark TV cabinet. Blur adds
 no depth; no instance separation or room-wide accuracy was evaluated.
+
+#### Shadow recovery without replacing the baseline
+
+`scripts/mipnerf_shadow_ablation.py RAW BASELINE_RUN OUTPUT` reuses the
+five-photo room poses and runs the same stereo matcher with square-root
+luminance to reveal faint contrast. The gamma transform never changes
+point colors. The full shadow-lift pass improved dark pixels but degraded
+bright ones. The selective variant retains all baseline samples and adds
+dark candidates only if two input views corroborate the original RGB
+appearance in uncovered pixels and no baseline depth contradicts them.
+It is still possible for additional points to occlude correct samples in
+a withheld view; this is not a claim of perfect preservation.
+
+With the same 3×3 rendering footprint and within 2% of the published
+sparse reference on three held-out cameras, the baseline, full lift, and
+selective variants scored **62.59% / 67.78% / 69.84%** overall, respectively.
+At luminance <45/255: **59.77% / 73.59% / 74.26%** (4,922 tracks).
+At luminance >=115/255: **65.17% / 57.93% / 65.28%** (2,762 tracks).
+The selective pass added 66,010 samples; measured as image coverage, dark
+pixels receiving any projected depth rose from 50.86% to 68.05%.
+The visibly dark cabinet gained rendered coverage, but the inspected
+patch had only three reference tracks, so dense cabinet accuracy could
+not be verified. No unseen surface, fully textureless black patch or
+mirror reflection becomes reliable merely by raising exposure.

@@ -42,11 +42,15 @@ def sfm(root, out, k=TUM_FR3_K):
     return names,poses,xyz,rgbs,(near,far)
 
 
-def dense_reconstruct(images,poses,k,bounds,*,steps=96,max_points=100000):
+def dense_reconstruct(images,poses,k,bounds,*,steps=96,max_points=100000,matching_gamma=1.):
     import cv2
 
     cv2.setNumThreads(2)
     gray=np.stack([cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY).astype(np.float32)/255 for rgb in images])
+    if not 0 < matching_gamma <= 1:
+        raise ValueError("Matching gamma must be in (0,1]")
+    if matching_gamma != 1.:
+        gray **= matching_gamma
     h,w=gray.shape[1:]
     y,x=np.indices((h,w))
     rays=np.stack((x,y,np.ones_like(x)),axis=-1)@np.linalg.inv(k).T
