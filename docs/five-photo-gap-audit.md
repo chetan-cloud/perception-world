@@ -85,3 +85,17 @@ cameras, but only two were independently checkable and both agreed. Local
 surface patches from those tracks added 74, with only two checkable. The
 match set from only the five source photos is too sparse to solve coverage by
 itself. The evaluation-reference tracks are never used as fill inputs.
+
+### Dense real-photo recovery
+
+`python -m scripts.room_dense_gap_matches DATASET RUN FILL MESH OUTPUT`
+computes source-to-source optical correspondences using only the same five
+actual inputs. It checks inverse flow, triangulation, reprojection and
+known-depth free-space vetoes. Requiring agreement between two triangulated
+neighbor pairs added 3,593 previously empty pixels, taking coverage from
+87.63% to 87.93%; 68 of 75 checkable new locations agree within 2%. The
+one-other-view-plus-original-anchor variant added 2,370 beyond the old
+baseline, with 19 of 23 checkable locations agreeing; kept separate.
+The wider follow-up is exposed as an optional viewer layer: pass
+`--extra OUTPUT/two_pairs.npz`, then toggle or highlight Photo-match fill.
+The patch never replaces existing points or changes mesh faces.

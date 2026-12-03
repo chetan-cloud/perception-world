@@ -17,6 +17,7 @@ button{background:#20313b;color:var(--ink);border:1px solid #49606d;border-radiu
 button[aria-pressed=true]{background:var(--mint);color:#092620;border-color:var(--mint);font-weight:650}
 button:focus-visible,canvas:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 label{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:13px;margin:0 4px}
+[hidden]{display:none!important}
 input{accent-color:var(--mint)}input[type=range]{width:78px}
 #viewport{position:relative;width:100%;aspect-ratio:3/2;max-height:73vh;min-height:280px;border:1px solid var(--line);border-top:0;border-radius:0 0 14px 14px;overflow:hidden;background:radial-gradient(ellipse at center,#16232c,#0b1218 80%)}
 canvas{width:100%;height:100%;position:absolute;inset:0;display:block}
@@ -45,6 +46,7 @@ a{color:var(--mint)}
     <button id="added" aria-pressed="false">Highlight inferred points</button>
   </div>
   <div class="tools">
+    <label id="recovery-control" hidden>Photo-match fill <select id="recovery"><option value="on">On</option><option value="highlight">Highlight</option><option value="off">Off</option></select></label>
     <label>Photo texture <input type="checkbox" id="photo-texture" checked></label>
     <label>Surface <select id="filter"><option value="all">All detected objects</option></select></label>
     <label>Dot size <input id="point-size" type="range" min="1" max="5" step=".25" value="2.5" aria-label="Dot size"></label>
@@ -58,7 +60,7 @@ a{color:var(--mint)}
   <div id="error" role="status">This browser couldn’t start the interactive 3D view. The still render is shown instead.</div>
 </div>
 <footer><span>Drag to orbit · scroll or pinch to zoom · Shift-drag to pan</span><span>No joining across object IDs. Inferred points are not measured.</span></footer>
-<details><summary>What’s in this version?</summary><p>Each mesh face projects into its source camera. Texture changes appearance, not depth. It does not invent the unseen back of an object. Use Highlight inferred points to distinguish proposed depth from the original cloud. There is no blur or synthetic RGB.</p></details>
+<details><summary>What’s in this version?</summary><p>Each mesh face projects into its source camera. Texture changes appearance, not depth. It does not invent the unseen back of an object. Use Highlight inferred points to distinguish proposed depth from the original cloud. Photo-match fill uses correspondences across real input photos and never replaces occupied pixels. There is no blur or synthetic RGB.</p></details>
 </main>
 <script id="meta" type="application/json">__META__</script>
 <script id="positions" type="application/octet-stream">__POSITIONS__</script>
@@ -100,7 +102,7 @@ try {
       gl_PointSize=u_dot;
       vec3 rgb = u_inspect>.5 ? sqrt(a_color) : a_color;
       v_uvq=a_uvq;
-      v_color=u_style>1.5 ? vec3(.24, .96, .86) : (u_style>.5 ? rgb*.26 : rgb);
+      v_color=u_style>2.5 ? vec3(1.,.60,.19) : u_style>1.5 ? vec3(.24, .96, .86) : (u_style>.5 ? rgb*.26 : rgb);
     }`);
   shader(gl.FRAGMENT_SHADER,`
     precision highp float;
@@ -168,6 +170,8 @@ try {
     option.value=String(obj.id);option.textContent=obj.label+" "+obj.id;
     select.append(option);
   }
+  const recovery=byId("recovery");
+  byId("recovery-control").hidden=!meta.extra;
   const text={learned:"Depth fill · inferred from photos",meshonly:"Stitched meshes only",surface:"Dots + meshes",dots:"Original points only",added:"Teal · inferred depth additions"};
   let mode="learned", yaw=0,pitch=0,zoom=1,panX=0,panY=0,scheduled=false;
   const limit=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
@@ -214,11 +218,18 @@ try {
       }
       gl.disable(gl.CULL_FACE);
       if(mode==="learned"||mode==="added"){
-        gl.stencilMask(0);gl.stencilFunc(gl.EQUAL,0,255);
-        gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+        gl.stencilMask(2);gl.stencilFunc(gl.EQUAL,2,1);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
         pointsMode(); bind(pos,"a_pos",gl.UNSIGNED_SHORT);bind(rgbBuffer,"a_color",gl.UNSIGNED_BYTE);
         gl.uniform1f(uniforms.style,mode==="added"?2:0);
         gl.drawArrays(gl.POINTS,meta.points,meta.wide);
+        if(mode==="learned"&&meta.extra&&recovery.value!=="off"){
+          gl.stencilMask(0);
+          gl.stencilFunc(gl.EQUAL,0,255);
+          gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+          gl.uniform1f(uniforms.style,recovery.value==="highlight"?3:0);
+          gl.drawArrays(gl.POINTS,meta.points+meta.wide,meta.extra);
+        }
       }
       gl.disable(gl.STENCIL_TEST);
     }
@@ -229,6 +240,7 @@ try {
   for(const k of Object.keys(text)) byId(k).addEventListener("click",()=>change(k));
   byId("point-size").addEventListener("input",request);
   select.addEventListener("change",request);
+  recovery.addEventListener("change",request);
   byId("photo-texture").addEventListener("change",request);
   byId("reset").addEventListener("click",reset);
   function adjustZoom(factor) {zoom=limit(zoom*factor,.38,3.6);}
