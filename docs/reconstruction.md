@@ -1154,3 +1154,14 @@ held-out images or sensor depths. The replacement, not an extra input,
 can be benchmarked with `mipnerf_room_bench.py --fifth-input 4678 --photos POOL`;
 keep the same three held-out views. Feature overlap is only an
 eligibility signal and is not evidence of better depth coverage.
+
+The wider fifth-photo replacement did **not** pass the locked evaluation.
+With original fills only and no accumulated room-specific additions,
+same-footprint depth agreement was 62.59% for the original five inputs
+and 51.27% for the wider fifth. With identical edge-guided learned
+completion enabled it was 75.32% versus 65.36%, despite similar
+rendered coverage (87.02% versus 86.55%). The replacement was not adopted.
+A separate RGB-only four-camera backbone check
+(`scripts/room_capture_pose_stability.py`) gave similar rotation drift
+relative to the backbone (0.60° vs 0.52°). Large feature overlap or
+modest pose perturbation did not predict dense depth agreement.

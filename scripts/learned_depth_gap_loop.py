@@ -155,12 +155,18 @@ def variants(prepared,threshold,views,needs_anchor,scale):
     return pt,col
 
 
-def room_scene(root):
-    with np.load(root/"verified/geometry.npz") as f,np.load(root/"shadow-selective/dark-additions.npz") as sh,np.load(root/"auto-dark/auto-dark.npz") as au:
-        points=np.concatenate((f["points"],f["fill"],sh["points"],au["points"]))
-        rgb=np.concatenate((f["colors"],f["fill_colors"],sh["colors"],au["colors"]))
+def room_scene(root, run=None):
+    explicit_run=run is not None
+    run=run or root/"verified"
+    with np.load(run/"geometry.npz") as f:
+        points=np.concatenate((f["points"],f["fill"]))
+        rgb=np.concatenate((f["colors"],f["fill_colors"]))
         poses,k,names=(f[q] for q in ("poses","intrinsics","image_names"))
-    imgs=[np.array(Image.open(root/"verified/input_rgb"/n).convert("RGB")) for n in names]
+    if not explicit_run:
+        with np.load(root/"shadow-selective/dark-additions.npz") as sh,np.load(root/"auto-dark/auto-dark.npz") as au:
+            points=np.concatenate((points,sh["points"],au["points"]))
+            rgb=np.concatenate((rgb,sh["colors"],au["colors"]))
+    imgs=[np.array(Image.open(run/"input_rgb"/n).convert("RGB")) for n in names]
     return points,rgb,poses,k,names,imgs
 
 
@@ -201,10 +207,11 @@ def main():
     p.add_argument("--support-views",type=int,nargs="+",default=(2,))
     p.add_argument("--tum-fixture",type=Path)
     p.add_argument("--tum-baseline",type=Path)
+    p.add_argument("--room-run",type=Path,help="Explicit five-photo RGB run; disable previous room-specific additions")
     p.add_argument("--texture-gate",action="store_true")
     a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
     is_room=a.scene=="room"
-    cloud,rgb,poses,k,names,photos=(room_scene(a.dataset) if is_room else
+    cloud,rgb,poses,k,names,photos=(room_scene(a.dataset,a.room_run) if is_room else
         tum_scene(a.dataset,a.tum_fixture,a.tum_baseline))
     depths=[render_depth(cloud,cam,k,im.shape[:2]) for cam,im in zip(poses,photos)]
     scale=float(np.median([np.median(d[np.isfinite(d)]) for d in depths]))
