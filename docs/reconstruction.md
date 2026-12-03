@@ -1059,3 +1059,19 @@ A second seeded virtual camera (378) also passed anchor registration,
 but only 2 of 98 proposed gap feature tracks survived real-view
 triangulation and target-pose checks. Neither random-view run generated
 a connected, validated new surface.
+
+A targeted tabletop test generated only within a small mask around a
+segment supported by the existing object mesh. The mask was selected
+automatically, with no manually drawn table outline. Run
+`scripts/stage_narrow_object_patch.py` on the known target pose and
+`scripts/check_narrow_room_patch.py` after obtaining a generated image.
+There were 106 inliers of 121 original-render anchor matches, but on the
+real withheld crop the registered generated gap error was 23.53/255
+versus 20.29 for a simple 2D inpainting control. Real RGB projection
+had 1,304 compatible candidates supported by at least two originals.
+In a second withheld view they covered 1,389 previously empty pixels,
+but there were only two sparse depth reference samples there and both
+disagreed at the 2% threshold. The narrow method improved alignment, not
+3D validation; neither texture proposal was promoted into the default
+scene. Move on to pose-specific generation or stronger geometry rather
+than repeating the same 2D inpaint.
