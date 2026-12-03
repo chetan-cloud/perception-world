@@ -145,3 +145,30 @@ Kitchen, three held-outs at a 3×3 rendering footprint, exact frozen settings:
 The higher-confidence matching layer transferred. The broad learned fill
 substantially increases rendered coverage but is much less trustworthy on
 the fresh scene. Mark it as inferred; do not optimize to pixel coverage.
+
+## Point-cloud layer priority experiment
+
+The original reconstruction never changes. Within its empty pixels,
+render compatible real-photo matches before making the less certain
+learned dots available. At unchanged render footprints:
+
+| Scene | Learned dots before photo matches | Photo matches before learned dots |
+| --- | ---: | ---: |
+| Living-room sparse depth within 2% | 10,391 / 12,793 (81.22%) | 10,624 / 12,793 (83.05%) |
+| Kitchen sparse depth within 2% | 8,963 / 17,930 (49.99%) | 11,201 / 17,930 (62.47%) |
+| TUM held-out sensor depth within 5 cm | 879,044 / 1,337,664 (65.72%) | 882,837 / 1,337,664 (66.00%) |
+
+The kitchen priority replay uses the same holdouts as the frozen test;
+it is not a second independent test on that scene. The TUM comparison,
+using its previously prepared RGB sources and 728-pixel learned variant,
+offers an independent measured-depth check; it is not the frozen kitchen
+configuration. Run `scripts.room_dot_layer_priority` for the two Mip-NeRF
+scenes and `scripts.tum_dot_layer_priority` for TUM. At similar room
+coverage, optical-calibrating the learned estimate instead added only
+15 sparse correct points while losing 4,522 rendered pixels; do not
+promote the recalibration. The viewer activates photo-match priority
+without modifying the original points or mesh.
+
+The separate generative notebook begins with frozen VGGT inference and
+exports calibrated targets for later camera-controlled completion. It has
+not been executed on a Colab GPU. It does not replace the primary notebook.
