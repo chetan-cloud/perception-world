@@ -205,3 +205,23 @@ color and remains part of the optional inferential layer. This is neither
 the hidden back of the chair nor a new capture. The separate generative
 fabric option is not used: its held-out color error is higher than nearby
 original fabric texture.
+
+## Navigable room completion
+
+All original dots are retained. The connected optional tabletop, floor, and
+chair sheets use 28,548 short same-patch triangles; the source geometry is
+not overwritten. A separately toggleable padded six-face enclosure supplies
+a coherent fallback behind the reconstruction. Walk controls are W/A/S/D,
+arrows look, and the toggle allows inspection of actual photographed
+coverage. RGB on the newly inferred walls, ceiling and backs is not
+measured. The closed rendered viewport is not a watertight recovered scan.
+
+With the padded enclosure, 11 orbit/zoom views and six in-room walks
+rendered at least 99.9995% of the browser viewport. This is bounded visual
+coverage, not depth accuracy. The tighter envelope regressed one tested
+orbit to 92.79%; do not choose it only for having higher photo support.
+Texture proposals from virtual views 101 and 378 affected 998 optional
+vertices only, improved RGB error in holes in three held-out viewpoints,
+and did not affect depth, source imagery, or source dots. Any optional
+furniture closure is approximate, and open objects are deliberately
+excluded from the convex-hull side/back approach.

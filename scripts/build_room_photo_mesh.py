@@ -14,6 +14,8 @@ def main():
         ap.add_argument(k,type=Path)
     ap.add_argument("--extra",type=Path,help="Optional paired-photo correspondences")
     ap.add_argument("--inferred",type=Path,help="Optional generated-appearance points in this run coordinate system")
+    ap.add_argument("--surface-inferred",type=Path,help="Triangulated optional surfaces, already in this scene frame")
+    ap.add_argument("--completion-envelope",type=Path,help="Closed appearance-only room frame in this reconstruction’s coordinates")
     args=ap.parse_args()
     with np.load(args.run/'geometry.npz') as g:
         poses,k,names=g['poses'],g['intrinsics'],g['image_names']
@@ -48,9 +50,26 @@ def main():
     owner=owners[faces[:,0]]
     order=np.lexsort((source,owner))
     faces,source,owner=faces[order],source[order],owner[order]
+    if args.surface_inferred:
+        with np.load(args.surface_inferred) as g:
+            ip=local(g['points'][g['triangles']])
+            ic=g['colors'][g['triangles']]
+    else:
+        ip=np.empty((0,3));ic=np.empty((0,3),dtype='u1')
+    envelopeBounds=None
+    if args.completion_envelope:
+        with np.load(args.completion_envelope) as g:
+            ea=local(g['points'][g['triangles']]); ec=g['colors'][g['triangles']]
+            if 'bounds_origin' in g:
+                floor=local(g['bounds_origin']); basis=local(g['bounds_origin']+g['bounds_axes'].T)-floor
+                envelopeBounds=dict(origin=floor.tolist(),axes=basis.tolist(),lower=g['bounds_lo'].tolist(),upper=g['bounds_hi'].tolist())
+    else:ea=np.empty((0,3));ec=np.empty((0,3),dtype='u1')
     xyz=local(p)
     lo=np.minimum(xyz.min(0),nodes.min(0))
     span=np.maximum(xyz.max(0),nodes.max(0))-lo
+    for part in (ip,ea):
+        if len(part):
+            v=part.reshape(-1,3);hi=np.maximum(lo+span,v.max(0));lo=np.minimum(lo,v.min(0));span=hi-lo
     def enc(v):return base64.b64encode(v).decode()
     def quant(v):return enc(np.rint((v-lo)/span*65535).astype('<u2').tobytes())
     uvq=np.zeros((*faces.shape,3),dtype='<f4')
@@ -70,13 +89,13 @@ def main():
     objects=json.loads(args.objects.read_text())['mesh_instances']
     meta=dict(min=lo.tolist(),span=span.tolist(),pivot=float(np.median(xyz[:100000,2])),
               fovscale=float(2*k[1,1]/height),imageAspect=width/height,points=old_count,wide=wide_count,
-              objects=objects,groups=groups,extra=extra_count,inferred=inferred_count)
+              objects=objects,groups=groups,extra=extra_count,inferred=inferred_count,inferredSurface=int(ip.size//3),envelope=int(ea.size//3),envelopeBounds=envelopeBounds)
     import io
     img=Image.open(args.still).convert('RGB'); b=io.BytesIO(); img.save(b,format='JPEG',quality=87)
     s=(Path(__file__).parent/'room_viewer/photo_mesh.template.html').read_text()
     for key,value in dict(META=json.dumps(meta),POSITIONS=quant(xyz),COLORS=enc(c.astype('u1').tobytes()),
                           MESH_POS=quant(nodes[faces]),MESH_RGB=enc(mc[faces].astype('u1').tobytes()),
-                          MESH_UV=enc(uvq.tobytes()),PHOTOS=json.dumps(photos),
+                          MESH_UV=enc(uvq.tobytes()),PHOTOS=json.dumps(photos), INF_POS=quant(ip),INF_RGB=enc(ic.astype("u1").tobytes()),ENV_POS=quant(ea),ENV_RGB=enc(ec.astype("u1").tobytes()),
                           STILL='data:image/jpeg;base64,'+enc(b.getvalue())).items():
         s=s.replace('__'+key+'__',value)
     args.output.write_text(s)

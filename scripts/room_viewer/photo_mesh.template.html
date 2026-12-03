@@ -35,8 +35,8 @@ a{color:var(--mint)}
 </style></head><body>
 <main>
 <p class="tag">Five-photo reconstruction</p>
-<h1>Living room · photo-textured meshes</h1>
-<p>The mesh samples color from the actual photos, not the corners of each triangle. Compare it with the old coloring without changing the geometry. No blur.</p>
+<h1>Living room · interactive 3D preview</h1>
+<p>Photographed points stay intact. The optional room completion covers remaining display gaps with inferred surfaces. Use Orbit, or select Walk and move with W/A/S/D.</p>
 <div class="bar">
   <div class="modes" role="group" aria-label="Reconstruction version">
     <button id="learned" aria-pressed="true">Dots + fill + mesh</button>
@@ -47,7 +47,9 @@ a{color:var(--mint)}
   </div>
   <div class="tools">
     <label id="recovery-control" hidden>Photo-match fill <select id="recovery"><option value="on">On</option><option value="highlight">Highlight</option><option value="off">Off</option></select></label>
-    <label id="inferred-control" hidden>Inferred surfaces <select id="inferred"><option value="on">On</option><option value="highlight">Highlight</option><option value="off">Off</option></select></label>
+    <label id="inferred-control" hidden>Inferred surfaces <select id="inferred"><option value="on">Connected + dots</option><option value="points">Dots only</option><option value="highlight">Highlight</option><option value="off">Off</option></select></label>
+    <label id="walk-control" hidden>Camera <select id="walk"><option value="orbit">Orbit</option><option value="walk">Walk (W/A/S/D)</option></select></label>
+    <label id="envelope-control" hidden>Room completion <select id="envelope"><option value="on">On (inferred)</option><option value="highlight">Highlight</option><option value="off">Off</option></select></label>
     <label>Photo texture <input type="checkbox" id="photo-texture" checked></label>
     <label>Surface <select id="filter"><option value="all">All detected objects</option></select></label>
     <label>Dot size <input id="point-size" type="range" min="1" max="5" step=".25" value="2.5" aria-label="Dot size"></label>
@@ -61,13 +63,17 @@ a{color:var(--mint)}
   <div id="error" role="status">This browser couldn’t start the interactive 3D view. The still render is shown instead.</div>
 </div>
 <footer><span>Drag to orbit · scroll or pinch to zoom · Shift-drag to pan</span><span>No joining across object IDs. Inferred points are not measured.</span></footer>
-<details><summary>What’s in this version?</summary><p>Each mesh face projects into its source camera. Texture changes appearance, not depth. It does not invent the unseen back of an object. Use Highlight inferred points to distinguish proposed depth from the original cloud. Where the original cloud and mesh leave gaps, matching real photos takes priority over inferred dots. Neither changes the original dots. There is no blur. If enabled, the optional inferred tabletop, floor, and chair can use generated RGB or texture transfer only in unoccupied gaps and is not verified geometry.</p></details>
+<details><summary>What’s in this version?</summary><p>Each mesh face projects into its source camera. Texture changes appearance, not depth. It does not invent the unseen back of an object. Use Highlight inferred points to distinguish proposed depth from the original cloud. Where the original cloud and mesh leave gaps, matching real photos takes priority over inferred dots. Neither changes the original dots. There is no blur. If enabled, the optional inferred tabletop, floor, and chair can use generated RGB or texture transfer only in unoccupied gaps and is not verified geometry. Connected surfaces use short triangles only within the same patch. Room completion adds explicitly inferred walls and ceiling behind the visible reconstruction. When it is on, the camera stays inside the inferred enclosure; toggle it off to see the gaps in the original evidence.</p></details>
 </main>
 <script id="meta" type="application/json">__META__</script>
 <script id="positions" type="application/octet-stream">__POSITIONS__</script>
 <script id="colors" type="application/octet-stream">__COLORS__</script>
 <script id="mesh-pos" type="application/octet-stream">__MESH_POS__</script>
 <script id="mesh-rgb" type="application/octet-stream">__MESH_RGB__</script>
+<script id="inferred-surface-position" type="application/octet-stream">__INF_POS__</script>
+<script id="inferred-surface-color" type="application/octet-stream">__INF_RGB__</script>
+<script id="room-envelope-position" type="application/octet-stream">__ENV_POS__</script>
+<script id="room-envelope-color" type="application/octet-stream">__ENV_RGB__</script>
 <script id="mesh-uv" type="application/octet-stream">__MESH_UV__</script>
 <script id="photos" type="application/json">__PHOTOS__</script>
 <script>
@@ -88,13 +94,15 @@ try {
     attribute vec3 a_pos, a_color, a_uvq;
     uniform vec3 u_min, u_span;
     uniform vec4 u_view;
+    uniform vec4 u_walk;
     uniform vec4 u_proj;
     uniform vec2 u_pan;
     uniform float u_pivot, u_dot, u_style, u_inspect;
     varying vec3 v_color, v_uvq;
     void main() {
       vec3 p=u_min+a_pos*u_span;
-      p.z-=u_pivot;
+      p-=u_walk.xyz;
+      p.z-=u_pivot*(1.-u_walk.w);
       float xx=u_view.x*p.x+u_view.y*p.z;
       float zz=u_view.x*p.z-u_view.y*p.x;
       float yy=u_view.z*p.y-u_view.w*zz;
@@ -134,7 +142,9 @@ try {
     gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,type,true,0,0);
   }
   const pos=upload("positions"),rgbBuffer=upload("colors"),
-    meshPos=upload("mesh-pos"),meshRgb=upload("mesh-rgb"),meshUv=upload("mesh-uv");
+    meshPos=upload("mesh-pos"),meshRgb=upload("mesh-rgb"),meshUv=upload("mesh-uv"),
+    infPos=upload("inferred-surface-position"),infRgb=upload("inferred-surface-color"),
+    envPos=upload("room-envelope-position"),envRgb=upload("room-envelope-color");
   if(!gl.getContextAttributes().stencil) throw new Error("Stencil support unavailable");
   const uvLoc=gl.getAttribLocation(program,"a_uvq");
   const photoTextures=JSON.parse(byId("photos").textContent).map(uri=>{
@@ -159,7 +169,7 @@ try {
     gl.vertexAttrib3f(uvLoc,0,0,1);
     gl.uniform1f(uniforms.textured,0);
   }
-  const uniforms=Object.fromEntries(["min","span","view","proj","pan","pivot","dot","style","inspect","textured","photo"].map(k=>[k,gl.getUniformLocation(program,"u_"+k)]));
+  const uniforms=Object.fromEntries(["min","span","walk","view","proj","pan","pivot","dot","style","inspect","textured","photo"].map(k=>[k,gl.getUniformLocation(program,"u_"+k)]));
   gl.uniform3fv(uniforms.min,meta.min); gl.uniform3fv(uniforms.span,meta.span);
   gl.uniform1f(uniforms.pivot,meta.pivot);
   gl.uniform1i(uniforms.photo,0);
@@ -171,13 +181,32 @@ try {
     option.value=String(obj.id);option.textContent=obj.label+" "+obj.id;
     select.append(option);
   }
-  const recovery=byId("recovery"), inferred=byId("inferred");
+  const recovery=byId("recovery"), inferred=byId("inferred"), envelope=byId("envelope"), walk=byId("walk");
+  byId("walk-control").hidden=!meta.envelope;
+  let eyeX=0,eyeZ=0;
+  byId("envelope-control").hidden=!meta.envelope;
+  const qa=new URLSearchParams(location.search).has("qa");
   byId("inferred-control").hidden=!meta.inferred;
   byId("recovery-control").hidden=!meta.extra;
   const text={learned:"Depth fill · inferred from photos",meshonly:"Stitched meshes only",surface:"Dots + meshes",dots:"Original points only",added:"Teal · inferred depth additions"};
   let mode="learned", yaw=0,pitch=0,zoom=1,panX=0,panY=0,scheduled=false;
   const limit=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
   const pointers=new Map();
+  function cameraCorrection(isWalking){
+    if(mode!=="learned"||!meta.envelopeBounds||envelope.value==="off")return [0,0,0];
+    const b=meta.envelopeBounds, cp=Math.cos(pitch), sp=Math.sin(pitch), cy=Math.cos(yaw), sy=Math.sin(yaw);
+    const dx=-panX,dy=-panY,dz=isWalking?0:-meta.pivot*zoom;
+    const yy=cp*dy+sp*dz, zz=-sp*dy+cp*dz;
+    const origin=[cy*dx-sy*zz+(isWalking?eyeX:0),yy,sy*dx+cy*zz+(isWalking?eyeZ:meta.pivot)];
+    const rel=origin.map((x,i)=>x-b.origin[i]);
+    const fix=[0,0,0];
+    for(let j=0;j<3;j++){
+      const ax=b.axes[j],v=rel.reduce((sum,p,i)=>sum+p*ax[i],0), margin=(b.upper[j]-b.lower[j])*.025;
+      const delta=limit(v,b.lower[j]+margin,b.upper[j]-margin)-v;
+      for(let i=0;i<3;i++)fix[i]+=delta*ax[i];
+    }
+    return fix;
+  }
   function show(){
     scheduled=false;
     const box=canvas.getBoundingClientRect(), dpr=Math.min(window.devicePixelRatio||1,1.8);
@@ -194,8 +223,11 @@ try {
       gl.stencilFunc(gl.ALWAYS,1,255);
       gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
     }
-    gl.uniform4f(uniforms.proj,meta.fovscale*Math.min(1,w/h/meta.imageAspect)*h/w,
-      meta.fovscale*Math.min(1,w/h/meta.imageAspect),meta.pivot*zoom,0);
+    const isWalking=walk.value==="walk";
+    const fix=cameraCorrection(isWalking);
+    gl.uniform4f(uniforms.walk,(isWalking?eyeX:0)+fix[0],fix[1],(isWalking?eyeZ:0)+fix[2],isWalking?1:0);
+    gl.uniform4f(uniforms.proj,meta.fovscale*Math.min(1,w/h/meta.imageAspect)*h/w*(isWalking?1/zoom:1),
+      meta.fovscale*Math.min(1,w/h/meta.imageAspect)*(isWalking?1/zoom:1),isWalking?0:meta.pivot*zoom,0);
     gl.uniform4f(uniforms.view,Math.cos(yaw),Math.sin(yaw),Math.cos(pitch),Math.sin(pitch));
     gl.uniform2f(uniforms.pan,panX,panY);
     gl.uniform1f(uniforms.dot,Number(byId("point-size").value)*dpr);
@@ -232,23 +264,42 @@ try {
         gl.uniform1f(uniforms.style,mode==="added"?2:0);
         gl.drawArrays(gl.POINTS,meta.points,meta.wide);
         if(mode==="learned"&&meta.inferred&&inferred.value!=="off"){
-          gl.stencilMask(0);gl.stencilFunc(gl.EQUAL,0,7);
-          gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+          gl.stencilMask(8);gl.stencilFunc(gl.EQUAL,8,7);
+          gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
           gl.uniform1f(uniforms.style,inferred.value==="highlight"?4:0);
           gl.drawArrays(gl.POINTS,meta.points+meta.wide+meta.extra,meta.inferred);
+          if(meta.inferredSurface&&inferred.value!=="points"){
+            bind(infPos,"a_pos",gl.UNSIGNED_SHORT);bind(infRgb,"a_color",gl.UNSIGNED_BYTE);
+            gl.drawArrays(gl.TRIANGLES,0,meta.inferredSurface);
+          }
         }
       }
+      if(mode==="learned"&&meta.envelope&&envelope.value!=="off"){
+        pointsMode();bind(envPos,"a_pos",gl.UNSIGNED_SHORT);bind(envRgb,"a_color",gl.UNSIGNED_BYTE);
+        gl.stencilMask(0);gl.stencilFunc(gl.EQUAL,0,15);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+        gl.uniform1f(uniforms.style,envelope.value==="highlight"?3:0);
+        gl.drawArrays(gl.TRIANGLES,0,meta.envelope);
+      }
       gl.disable(gl.STENCIL_TEST);
+    }
+    if(qa){
+      canvas.dataset.qaClamped=String(Math.hypot(...fix)>1e-5);
+      const pixels=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      let holes=0;for(let j=3;j<pixels.length;j+=4)if(pixels[j]<1)holes++;
+      canvas.dataset.qaCoverage=String(1-holes/(w*h));
     }
   }
   function request(){if(!scheduled){scheduled=true;requestAnimationFrame(show);}}
   function change(k){mode=k;for(const key of Object.keys(text)) byId(key).setAttribute("aria-pressed",String(key===k));badge.textContent=text[k];request();}
-  function reset(){yaw=pitch=panX=panY=0;zoom=1;request();}
+  function reset(){yaw=pitch=panX=panY=eyeX=eyeZ=0;zoom=1;request();}
   for(const k of Object.keys(text)) byId(k).addEventListener("click",()=>change(k));
   byId("point-size").addEventListener("input",request);
   select.addEventListener("change",request);
   recovery.addEventListener("change",request);
   inferred.addEventListener("change",request);
+  envelope.addEventListener("change",request);
+  walk.addEventListener("change",()=>{reset();canvas.focus();});
   byId("photo-texture").addEventListener("change",request);
   byId("reset").addEventListener("click",reset);
   function adjustZoom(factor) {zoom=limit(zoom*factor,.38,3.6);}
@@ -273,6 +324,15 @@ try {
   for(const kind of ["pointerup","pointercancel","lostpointercapture"]) canvas.addEventListener(kind,e=>pointers.delete(e.pointerId));
   canvas.addEventListener("wheel",e=>{e.preventDefault();adjustZoom(Math.exp(e.deltaY*.0012));request();},{passive:false});
   canvas.addEventListener("keydown",e=>{
+    const key=e.key.toLowerCase();
+    if(walk.value==="walk"&&["w","a","s","d"].includes(key)){
+      e.preventDefault();
+      const strafe=(key==="d"?1:key==="a"?-1:0), forward=(key==="w"?1:key==="s"?-1:0);
+      const step=meta.pivot*.046;
+      eyeX=limit(eyeX+step*(strafe*Math.cos(yaw)-forward*Math.sin(yaw)),-.28*meta.pivot,.28*meta.pivot);
+      eyeZ=limit(eyeZ+step*(strafe*Math.sin(yaw)+forward*Math.cos(yaw)),-.20*meta.pivot,.29*meta.pivot);
+      request();return;
+    }
     if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","+","=","-","0"].includes(e.key)) return;
     e.preventDefault();
     if(e.key==="ArrowLeft") yaw-=.12;
