@@ -1124,3 +1124,33 @@ Do not skip the registration/anchor confidence gate on arbitrary photos.
 Build the no-blur experimental viewer with
 `python scripts/learned_depth_viewer/build.py BASELINE_GEOMETRY DARK_ADDITIONS AUTO_DARK
 OBJECT_MESH WIDE_POINTS ANCHORED_POINTS OUTPUT_HTML`.
+
+Two low-overlap cabinet runs also failed after lowering SfM initialization
+thresholds or applying CLAHE and doubling feature-image resolution.
+`scripts/tum_registration_probe.py` preserves this conservative check.
+Given recorded input poses **and sparse input sensor depth** as a diagnostic,
+the learned depth variants then reached 28.6% and 30.6% of valid held-out
+pixels within 5 cm. This is not a camera/anchor recovery result from RGB.
+
+`scripts/room_view_conditioned_color.py` sampled source-photo colors
+only where the proposed 3D point agreed with visible depth in that
+camera. No depth moved. A blend of two nearby observed source views
+reduced withheld RGB mean absolute error (0–255) from 19.23 to 18.83
+on jointly rendered points, and from 13.98 to 13.79 on dark rendered
+pixels. Selecting only the closest valid view did not help dark pixels.
+This is a modest appearance improvement, not additional geometry.
+
+An additional RGB-only pose probe used forward/backward dense optical
+flow and an off-the-shelf relative-depth prior for PnP initialization.
+`scripts/tum_learned_pose_probe.py` rejected all non-anchor views on
+both four-photo cabinet sets after within-view reprojection checks.
+This is another diagnostic negative, not a camera-registration fix.
+
+The `room_fifth_photo_probe.py` capture-design check froze four of the
+original inputs and found that frame DSCF4678 retained usable
+fundamental-matrix feature overlap with three existing inputs while
+moving farther in capture order than DSCF4676. The shortlist used no
+held-out images or sensor depths. The replacement, not an extra input,
+can be benchmarked with `mipnerf_room_bench.py --fifth-input 4678 --photos POOL`;
+keep the same three held-out views. Feature overlap is only an
+eligibility signal and is not evidence of better depth coverage.

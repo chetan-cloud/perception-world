@@ -94,26 +94,31 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("raw",type=Path,help="Room JPEGs (images_4) and published COLMAP binaries.")
     p.add_argument("out",type=Path)
+    p.add_argument("--fifth-input",type=int,default=INPUTS[-1])
+    p.add_argument("--photos",type=Path,help="Optional RGB candidate pool; the sparse reference remains in RAW")
     o=p.parse_args()
     o.out.mkdir(parents=True)
     input_dir=o.out/'input_rgb'
     input_dir.mkdir()
-    for i in INPUTS:
-        path=o.raw/name(i)
+    inputs=(*INPUTS[:-1],o.fifth_input)
+    if len(set(inputs))!=5 or not set(inputs).isdisjoint(TEST):
+        raise ValueError("The fifth image must be distinct from the other inputs and every withheld view")
+    for i in inputs:
+        path=(o.photos or o.raw)/name(i)
         if i in SEED_HASHES and hashlib.sha256(path.read_bytes()).hexdigest()!=SEED_HASHES[i]:
             raise ValueError(f"The original Colab photo {path.name} failed its checksum")
         shutil.copyfile(path,input_dir/path.name)
     # Use only published intrinsics during inference, not its poses or depth.
     cal_w,cal_h,base_k = calibrated_pinhole(o.raw/"cameras.bin")
-    images = [np.asarray(Image.open(input_dir/name(n)).convert("RGB")) for n in INPUTS]
+    images = [np.asarray(Image.open(input_dir/name(n)).convert("RGB")) for n in inputs]
     h,w=images[0].shape[:2]
     k=shape_k(base_k,w/cal_w,h/cal_h)
     sfm_k=k.copy()
     sfm_k[:2,2]+=.5
     names,poses,_,_,bounds=sfm(o.out,o.out,sfm_k)
-    if len(names)!=len(INPUTS):
+    if len(names)!=len(inputs):
         raise RuntimeError(f'Only {len(names)} of 5 input views registered')
-    assert tuple(names)==tuple(map(name,INPUTS))
+    assert tuple(names)==tuple(sorted(map(name,inputs)))
     ws,hs = w//2,h//2
     small=[np.asarray(Image.fromarray(rgb).resize((ws,hs),Image.Resampling.LANCZOS)) for rgb in images]
     pts,colors,view_counts=dense_reconstruct(small,poses,shape_k(k,ws/w,hs/h),bounds)
