@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from perception.reconstruction.benchmark import camera_points, compare_depth, render_depth
-from perception.reconstruction.object_fusion import cloud_from_labeled_geometry, fuse_view
+from perception.reconstruction.object_fusion import ObjectCloud, cloud_from_labeled_geometry, fuse_view
 
 SCENE = "test/000002"
 # Chosen using pose proximity and visibility metadata before depth scoring.
@@ -20,10 +20,35 @@ ANCHOR_OBJECT = 5
 # rotation similarity and partial visibility of object 10, not depth scores.
 OTHER_INPUTS = (126,203,402)
 OTHER_HOLDOUTS = (549,691)
+REFERENCES = (473,540)
+OTHER_REFERENCES = (535,453)
 
 
-def replay(archive, *, other=False):
+def reference_seed(seed, references):
+    """Replace at most one quarter per reference and object, holding counts fixed."""
+    rng=np.random.default_rng(11)
+    keep=np.ones(len(seed.ids),bool)
+    parts=[]
+    for ident in np.unique(seed.ids[seed.ids>0]):
+        ids=np.flatnonzero(seed.ids==ident)
+        n=0
+        for ref in references:
+            chosen=np.flatnonzero(ref.ids==ident)
+            if len(chosen):
+                chosen=rng.choice(chosen,min(len(chosen),len(ids)//4),replace=False)
+                parts.append((ref,chosen))
+                n+=len(chosen)
+        keep[rng.choice(ids,n,replace=False)]=False
+    parts.insert(0,(seed,keep))
+    merged=ObjectCloud(*(np.concatenate([getattr(c,k)[m] for c,m in parts])
+                         for k in ("xyz","ids","normals","weights")))
+    np.testing.assert_array_equal(np.sort(merged.ids),np.sort(seed.ids))
+    return merged,int((~keep).sum())
+
+
+def replay(archive, *, other=False, multi_reference=False):
     inputs,holdouts=(OTHER_INPUTS,OTHER_HOLDOUTS) if other else (INPUTS,HOLDOUTS)
+    refs=(OTHER_REFERENCES if other else REFERENCES) if multi_reference else ()
     def read_json(z,name):
         return json.loads(z.read(f"{SCENE}/{name}.json"))
 
@@ -34,13 +59,13 @@ def replay(archive, *, other=False):
     raw,annotated=[],[]
     with ZipFile(archive) as z:
         cams, poses, info = (read_json(z,n) for n in ("scene_camera","scene_gt","scene_gt_info"))
-        for frame in inputs+holdouts:
+        for frame in inputs+refs+holdouts:
             k = np.asarray(cams[str(frame)]["cam_K"]).reshape(3,3)
             gt = poses[str(frame)]
-            refs = [g for g in gt if g["obj_id"]==ANCHOR_OBJECT]
-            if len(refs)!=1:
+            anchors = [g for g in gt if g["obj_id"]==ANCHOR_OBJECT]
+            if len(anchors)!=1:
                 raise ValueError("Need exactly one static alignment anchor per frame")
-            g=refs[0]
+            g=anchors[0]
             rot = np.asarray(g["cam_R_m2c"]).reshape(3,3)
             # Some supplied rotations differ slightly from a unit rotation.
             # Project to SO(3) before transpose-as-inverse and normal transport.
@@ -53,7 +78,7 @@ def replay(archive, *, other=False):
             c2w[:3,:3],c2w[:3,3] = rot.T,-rot.T@t
             depth = image(z,f"depth/{frame:06d}").astype(float)*cams[str(frame)]["depth_scale"]/1000
             raw.append((depth,c2w,k,rot,t))
-            if frame in inputs:
+            if frame in inputs+refs:
                 masks = [(g["obj_id"],image(z,f"mask_visib/{frame:06d}_{j:06d}")>0)
                          for j,g in enumerate(gt)]
                 if len({i for i,_ in masks})!=len(masks):
@@ -73,27 +98,35 @@ def replay(archive, *, other=False):
         # Unknown includes unannotated objects and background; mask overlap is unknown.
         labels=np.full((h,w),-1)
         overlap=np.sum([m for _,m in masks],axis=0)>1
-        gt_ids={obj if v==0 else 100*v+(19-obj):obj for obj,_ in masks}
+        gt_ids={obj if v==0 or v>=len(inputs) else 100*v+(19-obj):obj for obj,_ in masks}
         inverse={value:key for key,value in gt_ids.items()}
         for obj,mask in masks:
             labels[mask & ~overlap]=inverse[obj]
         clouds.append(cloud_from_labeled_geometry(data,labels[None],normal_method="plane"))
         projections.append((data["world_to_camera"][0],k,depth,labels))
         expected.append(gt_ids)
-    seed,*views=clouds
-    truth=np.stack([d for d,*_ in raw[len(inputs):]])
-    held=raw[len(inputs):]
+    seed=clouds[0]
+    views=clouds[1:len(inputs)]
+    nsrc=len(inputs)+len(refs)
+    truth=np.stack([d for d,*_ in raw[nsrc:]])
+    held=raw[nsrc:]
     candidate={}
 
-    for rule in ("joint","separate","reciprocal"):
-        updated=seed
+    if refs:
+        multi,replaced=reference_seed(seed,clouds[len(inputs):])
+    else:
+        multi,replaced=seed,0
+    rules=("joint","separate","reciprocal")+ (("multi_reciprocal",) if refs else ())
+    for rule in rules:
+        original=multi if rule=="multi_reciprocal" else seed
+        updated=original
         rows=[]
         for v,ref,project in zip(views,expected[1:],projections[1:]):
             old=updated
             updated,report=fuse_view(old,v,radius=.025,separation=.006,
                                      separate_identity=(rule!="joint"),
-                                     reverse_projection=project if rule=="reciprocal" else None)
-            np.testing.assert_array_equal(seed.ids,updated.ids)
+                                     reverse_projection=project if "reciprocal" in rule else None)
+            np.testing.assert_array_equal(original.ids,updated.ids)
             np.testing.assert_array_equal(old.xyz[old.ids<0],updated.xyz[old.ids<0])
             mapping=report["assignments"]
             incorrect=[x for x,y in mapping.items() if ref[x]!=y]
@@ -105,16 +138,17 @@ def replay(archive, *, other=False):
                              wrong_updates=sum(report.get("updated_by_view_label",{}).get(x,0)
                                                for x in incorrect) if rule!="joint" else None))
         depths={}
-        for label, keep in [("all",np.ones(len(seed.ids),bool)),
-                            *((str(j),seed.ids==j) for j in (8,10))]:
+        for label, keep in [("all",np.ones(len(original.ids),bool)),
+                            *((str(j),original.ids==j) for j in (8,10))]:
             if not keep.any():
                 continue
             before,after=(np.stack([render_depth(cloud.xyz[keep],p,k,d.shape)
-                                    for d,p,k,*_ in held]) for cloud in (seed,updated))
+                                    for d,p,k,*_ in held]) for cloud in (original,updated))
             depths[label]=compare_depth(before,after,truth)
         candidate[rule]=dict(updates=rows,heldout=depths)
     return dict(inputs=inputs,holdouts=holdouts,anchor=ANCHOR_OBJECT,
-                point_count=len(seed.ids), visibility=[r[1] for r in annotated],
+                point_count=len(seed.ids),reference_frames=refs,replaced_points=replaced,
+                visibility=[r[1] for r in annotated],
                 labeled_counts=[{str(k):int(np.sum(c.ids==k)) for k in e}
                                 for c,e in zip(clouds,expected)],rules=candidate)
 
@@ -123,5 +157,7 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("archive",type=Path)
     p.add_argument("--other",action="store_true",help="Use the disjoint validation view group")
+    p.add_argument("--multi-reference",action="store_true",
+                   help="Compare manually associated reference views at equal point counts")
     a=p.parse_args()
-    print(json.dumps(replay(a.archive,other=a.other),indent=2))
+    print(json.dumps(replay(a.archive,other=a.other,multi_reference=a.multi_reference),indent=2))

@@ -21,6 +21,10 @@ perception-demo = "perception.demo:main"
 perception-capture = "perception.capture.cli:main"
 perception-refine = "perception.reconstruction.refinement:main"
 perception-preview-uncertain = "perception.reconstruction.uncertain_preview:main"
+perception-object-viewer = "perception.reconstruction.object_viewer:main"
 
 [tool.setuptools.packages.find]
 include = ["perception*"]
+
+[tool.setuptools.package-data]
+"perception.reconstruction" = ["object_viewer.js"]

@@ -566,3 +566,49 @@ geometry remain intact. This is an optional output step for rendered views
 with object masks; it is not yet wired into the interactive point-cloud
 viewer or an automatic identity classifier. It is a visual uncertainty cue,
 not a privacy redaction guarantee.
+
+### Interactive uncertainty viewer
+
+For a labeled point cloud, run:
+
+```sh
+perception-object-viewer object_cloud.npz object_colors.npy object-viewer.html --evidence object_evidence.json
+```
+
+The HTML is self-contained and can be opened offline in a browser.
+The cloud must contain aligned `xyz` and `ids`; colors are a matching
+uint8 RGB array. Drag or use arrow keys to orbit; buttons and scroll
+zoom. On every redraw the nearest visible object owns each projected
+pixel. The blur samples only pixels from that owner, so a known
+neighbor or foreground occluder stays sharp. A viewer integration can
+dispatch a document `scene-evidence` CustomEvent with
+`{id, usable_reference, confident_identity}` to update the display
+without re-exporting. The repository Colab notebook adds an optional
+object-aware HTML export; its ordinary unlabeled viewer is unchanged.
+The canvas renderer and keyboard/evidence events are exercised in
+automated tests. No raw geometry is rewritten.
+
+### Multi-angle reference identity replay
+
+Run the LM-O replay with `--multi-reference`; add `--other` for the
+disjoint frame group. Two additional manually associated reference
+views are chosen from alignment poses and visibility, not evaluation
+scores. The reference IDs are trusted input, not inferred. For each
+object, up to one quarter of the original samples are replaced from
+each reference by a fixed random draw. The total and per-object
+budgets and unknown points are unchanged. Update and holdout views
+are disjoint from the reference frames.
+
+| Group | Reference frames | Replaced points / total | Correct / wrong / unresolved | Non-anchor correct |
+| --- | --- | ---: | ---: | ---: |
+| Known | 473, 540 | 302 / 31,777 | 2 / 0 / 14 | 0 |
+| Disjoint | 535, 453 | 503 / 32,538 | 2 / 0 / 13 | 0 |
+
+This exactly matches the single-reference reciprocal association counts.
+The hidden object was not recovered in the reappearance view. Held-out
+accurate coverage stayed near 5.89% and 4.09% for the multi-reference
+seeds and updates; scene-wide accuracy did not materially improve
+by adding points through fusion. No wrong points moved in either group.
+This does not establish reliable identity. Keep gap-fill integration and
+color off. Next consider identity cues from the appearance of visible
+regions rather than more samples alone, and keep the reciprocal veto.
