@@ -47,7 +47,7 @@ a{color:var(--mint)}
   </div>
   <div class="tools">
     <label id="recovery-control" hidden>Photo-match fill <select id="recovery"><option value="on">On</option><option value="highlight">Highlight</option><option value="off">Off</option></select></label>
-    <label id="inferred-control" hidden>Inferred tabletop + floor <select id="inferred"><option value="on">On</option><option value="highlight">Highlight</option><option value="off">Off</option></select></label>
+    <label id="inferred-control" hidden>Inferred surfaces <select id="inferred"><option value="on">On</option><option value="highlight">Highlight</option><option value="off">Off</option></select></label>
     <label>Photo texture <input type="checkbox" id="photo-texture" checked></label>
     <label>Surface <select id="filter"><option value="all">All detected objects</option></select></label>
     <label>Dot size <input id="point-size" type="range" min="1" max="5" step=".25" value="2.5" aria-label="Dot size"></label>
@@ -61,7 +61,7 @@ a{color:var(--mint)}
   <div id="error" role="status">This browser couldn’t start the interactive 3D view. The still render is shown instead.</div>
 </div>
 <footer><span>Drag to orbit · scroll or pinch to zoom · Shift-drag to pan</span><span>No joining across object IDs. Inferred points are not measured.</span></footer>
-<details><summary>What’s in this version?</summary><p>Each mesh face projects into its source camera. Texture changes appearance, not depth. It does not invent the unseen back of an object. Use Highlight inferred points to distinguish proposed depth from the original cloud. Where the original cloud and mesh leave gaps, matching real photos takes priority over inferred dots. Neither changes the original dots. There is no blur. If enabled, the optional inferred tabletop and floor can use generated RGB or texture transfer only in unoccupied gaps and is not verified geometry.</p></details>
+<details><summary>What’s in this version?</summary><p>Each mesh face projects into its source camera. Texture changes appearance, not depth. It does not invent the unseen back of an object. Use Highlight inferred points to distinguish proposed depth from the original cloud. Where the original cloud and mesh leave gaps, matching real photos takes priority over inferred dots. Neither changes the original dots. There is no blur. If enabled, the optional inferred tabletop, floor, and chair can use generated RGB or texture transfer only in unoccupied gaps and is not verified geometry.</p></details>
 </main>
 <script id="meta" type="application/json">__META__</script>
 <script id="positions" type="application/octet-stream">__POSITIONS__</script>

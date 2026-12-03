@@ -190,3 +190,18 @@ The four-pass boundary-pinned mesh variant moved 985 interior vertices while
 retaining all 15,338 pinned vertices. Median interior angle jumps decreased
 from 15.04° to 10.49°, with no change in checked coverage or sparse depth
 agreement across three holdouts. It does not smooth or remove source dots.
+
+## Chair headrest and cushion gap
+
+The photo silhouettes alone leave depth ambiguous. Raw chair visual hull
+adds 1,704 texture pixels in the staging view but agrees on 0 of 12 sparse
+held-out depths. Nearby measured-boundary alignment and a photo-reprojection
+cost sweep also have too little checked support to use as trusted geometry.
+For the visual preview, align a cached relative-depth estimate to real
+anchor depths within each original chair mask, then require three source
+depth votes to agree within 3% in one shared view. The result adds 3,750
+pixels and agrees at 8 of 12 sparse held-out depths. It uses source-image
+color and remains part of the optional inferential layer. This is neither
+the hidden back of the chair nor a new capture. The separate generative
+fabric option is not used: its held-out color error is higher than nearby
+original fabric texture.
