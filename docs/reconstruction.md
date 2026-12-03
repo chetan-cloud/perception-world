@@ -813,3 +813,33 @@ these numbers directly to unrelated VGGT runs or claim that more frames
 alone helped. Next validate on a fresh close-range capture with broader
 viewpoint coverage, with a separate test for untextured surfaces. No
 incremental changes or unblurring threshold were enabled.
+
+#### Five-photo visible-surface completion (experimental)
+
+`scripts/observed_surface_bench.py FIXTURE BASELINE_RECONSTRUCTION_NPZ OUTPUT`
+uses the exact five calibrated RGB photographs and already reconstructed
+camera poses/point cloud from the five-image run. It triangulates the
+reprojected sparse pixels in each input image and samples only inside short
+triangles (at most 12 image pixels per edge) with similar vertex depth.
+The fill must agree in depth and RGB with original samples projected in
+another input view and is rejected when an observed view contradicts it.
+The check reprojects one fused cloud, so it is not independent depth
+evidence. The experiment does not include instance masks or certify object
+boundaries. No measured depth, held-out cameras or extra photos are used
+to propose or paint fills. The preview blurs unsupported regions where
+there is nearby color, without writing depth there.
+
+On the textured TUM fixture (five withheld depth views, 1,337,664 valid
+pixels), the raw cloud's 100,000 samples gained 253,905 proposed-and-accepted
+surface samples. At one pixel per rendered sample, accuracy coverage
+(depth within 5 cm) rose **22.22% to 40.43%**. With a 3×3 nearest-depth
+point footprint applied to both renders it rose only **41.46% to 41.84%**,
+so much of the apparent improvement comes from density, not new scene
+structure. Of 302,857 previously empty evaluation pixels receiving a
+depth with one-pixel rendering, 252,545 (83.4%) were within 5 cm. This fell
+to 59.7% at depth edges and missing-data boundaries versus 85.6% in
+interiors. 13,229 previously correct pixels became incorrect as added
+samples occluded them. Large low-texture gaps remain visible. This is not
+a production default. Next compare segment-constrained plane completion
+or a masked pretrained depth prior on large visible holes against the
+larger-dot control. No hidden backsides should be synthesized.
