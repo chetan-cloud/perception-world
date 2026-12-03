@@ -914,3 +914,28 @@ not an independently annotated cabinet mask. The reference is sparse and this
 does not validate newly inferred depths. Keep the result as a separate
 presentation layer, not trusted collision geometry. Automatic face
 identification and generalization past the cabinet were not tested.
+
+#### Automatic dark-region seeding
+
+`scripts/mipnerf_dark_seed.py RAW BASELINE_RUN DARK_ADDITIONS_NPZ OUTPUT`
+is a dark-priority pass after the existing five-view RGB depth baseline.
+It uses the actual per-view brightness distribution to find dark regions,
+fits local inverse-depth planes to nearby camera-projected depth anchors,
+and seeds only within the supporting inlier hull. Two other input photos
+must corroborate the dark appearance and agree with visibility; a
+contradictory depth observation vetoes a proposal. Every accepted point
+uses its real input RGB, without cabinet coordinates, painted colors,
+manual corners, or any prior cabinet surface in the model.
+This is brightness segmentation, not automatic object identification.
+
+It added 49,281 deduplicated points. Across three withheld views, dark
+rendered pixel coverage went from 434,935/639,120 (68.05%) to
+492,004/639,120 (76.98%), with the same 3×3 footprint and gap-only
+compositing. Sparse dark depth agreement changed from 3,655/4,922
+(74.26%) to 3,693/4,922 (75.03%). 38 of 69 newly covered sparse dark
+reference locations agreed within 2%; extra coverage is not equivalent
+to reliable depth. The earlier manual cabinet fit was used only afterwards
+to measure coverage in the rendered cabinet footprint: 12,919/26,322
+(49.1%) to 23,784/26,322 (90.4%) across two withheld views. This does not
+independently validate those new depths, nor certify the back or textureless
+top of the cabinet. The prototype leaves some unsupported areas blank.
