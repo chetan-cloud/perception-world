@@ -635,3 +635,40 @@ failed the geometry veto, so no point moved and held-out accuracy stayed
 unchanged. These are supplied masks and reference identities on one
 real scene, not a general recognition result. Keep the rule experimental;
 do not allow a color match to mark incomplete geometry as sufficient.
+
+### Measured coverage gate for unblurring
+
+The opt-in coverage assessment checks a labeled, metric point cloud
+against calibrated depth images with confirmed instance masks.
+Run:
+
+```sh
+perception-assess-object-coverage object_cloud.npz object_validation_views.npz object_evidence_checked.json --evidence object_evidence.json
+perception-object-viewer object_cloud.npz object_colors.npy object-viewer.html --evidence object_evidence_checked.json
+```
+
+The views NPZ contains batched `world_to_camera`, `intrinsics`, `depth`
+and `labels` arrays in the same coordinates and stable ID namespace as
+the cloud. Supply color independently. The optional object viewer cell
+in the repository notebook reads the same calibrated views when present.
+No geometry, IDs or existing identity evidence are rewritten.
+
+The experimental defaults require all sizable reference masks (64+
+pixels) to have at least 80% measured depth; at least 80% of those
+measured pixels must be occupied by the same depth-buffered object
+within 2.5 cm. To certify, at least two supported directions must be
+25 degrees apart. Occluded or tiny masks do not count as additional
+evidence; duplicate points and duplicate angles cannot certify another
+face. This only assesses the available observed surfaces, not unseen
+surfaces or a closed physical model. Raw uncalibrated RGB-only output is
+not a valid input. A sufficient coverage flag alone still cannot make
+an unrecognized object sharp.
+
+The analytic cube test passed with front and side surfaces; its dense
+front-only cloud failed the side-view check. On the existing LM-O test
+(126, 203, 402; run `python -m scripts.lmo_object_coverage lmo_test_bop19.zip`),
+object 10 had 2,216 seed points. Repeating its seed image gave 100%
+coverage but no angular separation. It was absent in the next mask and
+only 247 of 4,246 reappearance pixels (5.8%) were supported. It stayed
+blurred in both variants. This real case verifies abstention, not
+automated recognition or successful recovery.
