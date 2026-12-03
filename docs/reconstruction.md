@@ -413,3 +413,27 @@ photo coordinates. It leaves padded, invalid and label/depth boundary
 samples unassigned. Mask generation, alignment between distinct
 reconstructions, integration with the existing gap-fill loop, color, and
 actual-photo benchmarks are separate steps. The production path is unchanged.
+
+### Labeled real cabinet smoke test
+
+Use the same TUM Freiburg 3 cabinet recording and extract frames 30, 36,
+42 as inputs and 33, 39, 45 as held-out views. The extraction timestamps,
+in that order, are 1341841279.846578, 1341841280.046578, 1341841280.246578,
+1341841279.946578, 1341841280.146578, and 1341841280.346578. Run
+`python -m scripts.cabinet_object_fusion FIXTURE` on the result of
+`scripts.prepare_tum_smoke --holdout-count 3 --sequence freiburg3_cabinet`.
+Manually labeled interior regions use one cabinet ID, two floor patches
+(background), and unknown for all remaining pixels. This is measured
+RGB-D geometry and ground-truth camera poses, not RGB-only reconstruction.
+The 16,792-point seed and output share the same instance IDs and budget.
+
+Both updates abstained on cabinet identity, leaving all cabinet points
+unchanged. Near-anchor support was 5,040/5,057 and 5,090/5,103, but only
+2,339 and 2,378 observations also passed surface-direction agreement
+(46–47%, below the 75% instance gate). Background updates moved 1,101 and
+1,083 samples respectively. On 43,966 shared valid held-out pixels,
+overall depth MAE was effectively unchanged (31.541 to 31.537 mm);
+the labeled cabinet was unchanged at 10.570 mm. Real two-object tracking,
+RGB-only geometry, and successful real object fusion are not validated.
+Test more robust normal estimates next, locking parameters before reading
+independent held-out scores. No production defaults changed.

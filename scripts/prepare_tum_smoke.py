@@ -62,8 +62,13 @@ def prepare(source, output, *, timestamps=None, sequence="freiburg3_structure_te
             raise ValueError("Selected frames must have distinct RGB and depth samples")
         indices=sorted(x[0] for x in chosen)
         select="+".join(f"eq(n\\,{i})" for i in indices)
-        subprocess.run(["ffmpeg","-v","error","-i",str(video),"-vf",f"select={select}",
-                        "-fps_mode","vfr",str(Path(tmp)/"frame-%02d.png")],check=True)
+        # PNG output is indexed by decoded frame order, not by video PTS.
+        # Synthesize unique output timestamps so adjacent selections cannot
+        # be dropped by ffmpeg's frame-rate normalization.
+        subprocess.run(["ffmpeg","-v","error","-i",str(video),"-vf",f"select={select},setpts=N/TB",
+                        "-fps_mode","passthrough",str(Path(tmp)/"frame-%02d.png")],check=True)
+        if len(list(Path(tmp).glob("frame-*.png"))) != len(indices):
+            raise ValueError("FFmpeg did not export every requested RGB frame")
         frames={i:Path(tmp)/f"frame-{k+1:02d}.png" for k,i in enumerate(indices)}
         photos=output/"input_rgb"; photos.mkdir()
         for k,(i,*_) in enumerate(chosen[:-holdout_count]):
