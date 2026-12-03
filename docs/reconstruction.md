@@ -437,3 +437,36 @@ the labeled cabinet was unchanged at 10.570 mm. Real two-object tracking,
 RGB-only geometry, and successful real object fusion are not validated.
 Test more robust normal estimates next, locking parameters before reading
 independent held-out scores. No production defaults changed.
+
+### Patch-based directions and a second real scene
+
+The opt-in `--normal-method plane` fits a 7×7 depth patch in camera space.
+It rejects patches crossing a label, depth discontinuity or model-image
+boundary, as well as thick or degenerate fits. All fusion/identity cutoffs
+are unchanged; the four-neighbor method remains the default. The patch
+method can leave more points unassigned before matching, so the labeled
+pixel sets are not comparable between methods. Within each method,
+paired depth error compares before and after on common held-out pixels.
+
+- **Cabinet.** Both incoming labels mapped to the existing cabinet ID;
+  3,745 and 3,713 cabinet points updated with the same 16,792 total points.
+  Surface-direction agreement on eligible labeled observation points
+  rose from 46–47% to about 96%. Within the plane-method cabinet subset,
+  paired held-out depth error fell from 11.14 to 10.85 mm on 3,310 pixels.
+  Overall paired error changed from 36.67 to 36.59 mm, while accurate
+  coverage at 5 cm slipped from 5.500% to 5.498%. This is not a broad win.
+- **Independent textured scene.** Use Freiburg 3 structure texture far
+  frame indices 30, 36, 42, then holdouts 33, 39, 45. Extraction timestamps
+  are 1341839114.665607, 1341839114.865607, 1341839115.065607,
+  1341839114.765607, 1341839114.965607, 1341839115.165607, in that order.
+  Run `python -m scripts.two_object_fusion FIXTURE`. With 16,645 points,
+  the two manually labeled sheet IDs stayed distinct. Only the right
+  sheet matched in the first update (460 points, paired depth error
+  7.06 → 7.00 mm); the left sheet and second update abstained. The four-pixel
+  method matched neither. This does not establish reliable tracking of two
+  real objects or identity after occlusion.
+
+These are labeled, measured-depth experiments. Leave gap filling and color
+integration off until independent object matching is more reliable. Next
+diagnose rejected observations separately for object identity and local
+surface match, then test recovery on a real sequence with partial occlusion.

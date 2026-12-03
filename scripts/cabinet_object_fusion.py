@@ -33,7 +33,7 @@ def label_grid(i):
     return np.asarray(out)[None]
 
 
-def depth_cloud(depth, pose, i, *, stride=4):
+def depth_cloud(depth, pose, i, *, stride=4, normal_method="cross", labels=label_grid):
     y,x = np.mgrid[:depth.shape[0]:stride,:depth.shape[1]:stride]
     ok = np.isfinite(depth[y,x]) & (depth[y,x]>0)
     q = camera_points(x[ok],y[ok],depth[y[ok],x[ok]],TUM_FR3_K)
@@ -44,50 +44,58 @@ def depth_cloud(depth, pose, i, *, stride=4):
     asset = dict(points=world,source_view=np.zeros(len(world),int),depth=depth[None],
                  world_to_camera=w2c[None],intrinsics=TUM_FR3_K[None],
                  image_bounds=np.array([[0,0,w,h,w,h]]))
-    return cloud_from_labeled_geometry(asset,label_grid(i))
+    return cloud_from_labeled_geometry(asset,labels(i),normal_method=normal_method)
 
 
-def replay(root):
+def replay(root, *, normal_method="cross", labels=label_grid, frame_ids=FRAME_IDS,
+           objects=None):
+    objects = {"labeled_cabinet":101,"labeled_floor":0} if objects is None else objects
+    tracked = set(objects.values())
     frames = json.loads((root/"frames.json").read_text())["frames"]
-    if ([f["rgb_index"] for f in frames] != FRAME_IDS
+    if ([f["rgb_index"] for f in frames] != frame_ids
             or [f["role"] for f in frames] != ["input"]*3+["heldout"]*3):
-        raise ValueError("Masks require the exact six cabinet fixture frames")
+        raise ValueError("Masks require the exact six RGB-D fixture frames")
     with np.load(root/"measured.npz",allow_pickle=False) as f:
         inputs,poses,truth,tests=(f[k] for k in ("input_depth_m","input_c2w",
                                                "heldout_depth_m","heldout_c2w"))
-    seed, *views = [depth_cloud(d,p,i) for i,(d,p) in enumerate(zip(inputs,poses))]
+    seed, *views = [depth_cloud(d,p,i,normal_method=normal_method,labels=labels)
+                    for i,(d,p) in enumerate(zip(inputs,poses))]
     cloud = seed
     diagnostics = []
     for v in views:
-        idx,d,rival = _nearest_distinct(cloud,v)
-        obj = v.ids>0
-        close = obj & (idx>=0) & (d<=.025) & (cloud.ids[idx]==101)
-        separated = close & (rival>d+.006)
-        agreement = np.abs(np.einsum("ij,ij->i",v.normals,cloud.normals[idx]))>=.95
+        if tracked == {0,101}:
+            idx,d,rival = _nearest_distinct(cloud,v)
+            obj = v.ids>0
+            close = obj & (idx>=0) & (d<=.025) & (cloud.ids[idx]==101)
+            separated = close & (rival>d+.006)
+            agreement = np.abs(np.einsum("ij,ij->i",v.normals,cloud.normals[idx]))>=.95
         old_weights=cloud.weights
         cloud,info=fuse_view(cloud,v,radius=.025,separation=.006)
         np.testing.assert_array_equal(cloud.ids,seed.ids)
         np.testing.assert_array_equal(cloud.xyz[cloud.ids<0],seed.xyz[seed.ids<0])
         updated=cloud.weights>old_weights
-        info["updated_by_id"]={str(k):int(sum(updated & (cloud.ids==k))) for k in (0,101)}
-        info["cabinet_support"] = dict(labeled=int(obj.sum()),near_anchor=int(close.sum()),
-                                       separated=int(separated.sum()),
-                                       normal_agreement=int((separated & agreement).sum()))
+        info["updated_by_id"]={str(k):int(sum(updated & (cloud.ids==k))) for k in sorted(tracked)}
+        if tracked == {0,101}:
+            info["cabinet_support"] = dict(labeled=int(obj.sum()),near_anchor=int(close.sum()),
+                                           separated=int(separated.sum()),
+                                           normal_agreement=int((separated & agreement).sum()))
         diagnostics.append(info)
     by_scope={}
-    for name, keep in (("full_cloud",np.ones(len(seed.ids),bool)),
-                       ("labeled_cabinet",seed.ids==101),("labeled_floor",seed.ids==0)):
+    for name, keep in [("full_cloud",np.ones(len(seed.ids),bool)),
+                       *((label,seed.ids==k) for label,k in objects.items())]:
         base,updated=seed.xyz[keep],cloud.xyz[keep]
         depth_a=np.stack([render_depth(base,p,TUM_FR3_K,z.shape) for p,z in zip(tests,truth)])
         depth_b=np.stack([render_depth(updated,p,TUM_FR3_K,z.shape) for p,z in zip(tests,truth)])
         # Comparison uses the identical measured pixels both clouds reach.
         by_scope[name]=compare_depth(depth_a,depth_b,truth)
-    counts={str(k):int(sum(seed.ids==k)) for k in (-1,0,101)}
-    return dict(frame_ids=FRAME_IDS,point_count=len(seed.xyz),point_counts_by_id=counts,
+    counts={str(k):int(sum(seed.ids==k)) for k in sorted({-1} | tracked)}
+    return dict(frame_ids=frame_ids,point_count=len(seed.xyz),point_counts_by_id=counts,
                 updates=diagnostics,heldouts=by_scope)
 
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture",type=Path)
-    print(json.dumps(replay(parser.parse_args().fixture),indent=2))
+    parser.add_argument("--normal-method",choices=("cross","plane"),default="cross")
+    args=parser.parse_args()
+    print(json.dumps(replay(args.fixture,normal_method=args.normal_method),indent=2))

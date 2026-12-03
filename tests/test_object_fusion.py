@@ -74,3 +74,21 @@ class ObjectFusionTests(unittest.TestCase):
         np.testing.assert_array_equal(out.xyz,xyz)
         with self.assertRaises(ValueError):
             cloud_from_labeled_geometry(a,ids[:,:,:-1])
+
+    def test_plane_normal_recovers_a_slanted_patch_and_leaves_boundary_unknown(self):
+        from perception.reconstruction.object_fusion import cloud_from_labeled_geometry
+        yy,xx=np.indices((19,19))
+        k=np.array([[250.,0,9],[0,250.,9],[0,0,1.]])
+        rays=np.stack((xx,yy,np.ones_like(xx)),axis=-1) @ np.linalg.inv(k).T
+        n=np.array([.6,0,.8])
+        depth=1/(rays @ n)
+        depth[8,5]+= .001
+        xyz=(rays * depth[...,None])[[9,9],[5,9]]
+        asset=dict(points=xyz,source_view=np.array([0,0]),depth=depth[None],
+                   world_to_camera=np.eye(3,4)[None],intrinsics=k[None],
+                   image_bounds=np.array([[0,0,19,19,19,19]]))
+        ids=np.full((1,19,19),101)
+        ids[:,:,11:]=102
+        out=cloud_from_labeled_geometry(asset,ids,normal_method="plane")
+        np.testing.assert_array_equal(out.ids,[101,-1])
+        self.assertGreater(abs(n @ out.normals[0]),.999)

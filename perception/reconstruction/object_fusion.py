@@ -122,11 +122,13 @@ def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75
     return ObjectCloud(xyz,base.ids.copy(),base.normals.copy(),weights),report
 
 
-def cloud_from_labeled_geometry(asset, labels, *, depth_edge_fraction=.03):
+def cloud_from_labeled_geometry(asset, labels, *, depth_edge_fraction=.03,
+                                normal_method="cross"):
     """Lift pre-aligned model-grid labels onto saved reconstruction points.
 
     The input label grid must use the model depth grid, not original RGB
     coordinates. Missing normals and depth/label boundaries become unknown.
+    The opt-in "plane" method fits a strict same-label 7 by 7 patch.
     This adapter does not run segmentation or align different reconstructions.
     """
     xyz = np.asarray(asset["points"],float)
@@ -136,8 +138,11 @@ def cloud_from_labeled_geometry(asset, labels, *, depth_edge_fraction=.03):
     intrinsics = np.asarray(asset["intrinsics"])
     bounds = np.asarray(asset["image_bounds"])
     labels = np.asarray(labels)
+    if normal_method not in ("cross","plane"):
+        raise ValueError("Choose the cross or plane normal estimator")
+    radius = 3 if normal_method == "plane" else 1
     if (depth.ndim != 3 or labels.shape != depth.shape
-            or any(n < 3 for n in depth.shape[1:])
+            or any(n < 2*radius+1 for n in depth.shape[1:])
             or not np.issubdtype(labels.dtype,np.signedinteger)
             or (labels < UNASSIGNED).any() or source.shape != (len(xyz),)
             or not np.issubdtype(source.dtype,np.integer)
@@ -148,6 +153,11 @@ def cloud_from_labeled_geometry(asset, labels, *, depth_edge_fraction=.03):
     normals = np.tile([0.,0.,1.],(len(xyz),1))
     weights = np.ones(len(xyz))
     height,width = depth.shape[1:]
+    if normal_method == "plane":
+        gy,gx = np.mgrid[-radius:radius+1,-radius:radius+1]
+        dx,dy = gx.ravel(),gy.ravel()
+    else:
+        dx,dy = [-1,1,0,0],[0,0,-1,1]
     for i in range(len(depth)):
         pick = np.flatnonzero(source==i)
         rot, trans = cams[i,:,:3], cams[i,:,3]
@@ -157,27 +167,37 @@ def cloud_from_labeled_geometry(asset, labels, *, depth_edge_fraction=.03):
                        where=proj[:,2,None]>1e-6)
         uv = np.floor(uv+.5)
         x0,y0,x1,y1,*_ = bounds[i]
-        valid = ((uv[:,0]>=max(1,x0+1)) & (uv[:,0]<min(width-1,x1-1))
-                 & (uv[:,1]>=max(1,y0+1)) & (uv[:,1]<min(height-1,y1-1)))
+        valid = ((uv[:,0]>=max(radius,x0+radius)) & (uv[:,0]<min(width-radius,x1-radius))
+                 & (uv[:,1]>=max(radius,y0+radius)) & (uv[:,1]<min(height-radius,y1-radius)))
         vv = np.flatnonzero(valid)
         x,y = uv[vv].astype(int).T
-        xx = x[:,None] + [-1,1,0,0]
-        yy = y[:,None] + [0,0,-1,1]
+        xx = x[:,None] + dx
+        yy = y[:,None] + dy
         z = depth[i,y,x]
         patches = depth[i,yy,xx]
         require = (np.isfinite(z) & (z>0)
                    & np.all(np.isfinite(patches) & (patches>0),axis=1)
                    & np.all(abs(patches-z[:,None]) <= depth_edge_fraction*z[:,None],axis=1)
                    & (abs(q[vv,2]-z) <= 1e-4*z)
+                   & (labels[i,y,x] >= BACKGROUND)
                    & np.all(labels[i,yy,xx] == labels[i,y,x,None],axis=1))
         if not require.any():
             continue
         xx,yy,patches=xx[require],yy[require],patches[require]
         rays = np.stack((xx,yy,np.ones_like(xx)),axis=-1) @ np.linalg.inv(intrinsics[i]).T
         neighbors = rays*patches[...,None]
-        n = np.cross(neighbors[:,1]-neighbors[:,0],neighbors[:,3]-neighbors[:,2]) @ rot
-        length = np.linalg.norm(n,axis=1)
-        good = np.isfinite(length) & (length>1e-12)
+        if normal_method == "plane":
+            local = neighbors-neighbors.mean(axis=1,keepdims=True)
+            eig,vec = np.linalg.eigh(local.transpose(0,2,1) @ local / local.shape[1])
+            # Reject thick or effectively one-dimensional neighborhoods.
+            good = ((eig[:,1]>1e-12) & (eig[:,0]<=.10*eig[:,1])
+                    & (eig[:,0]<=(.003*z[require])**2))
+            n = vec[:,:,0] @ rot
+            length = np.ones(len(n))
+        else:
+            n = np.cross(neighbors[:,1]-neighbors[:,0],neighbors[:,3]-neighbors[:,2]) @ rot
+            length = np.linalg.norm(n,axis=1)
+            good = np.isfinite(length) & (length>1e-12)
         idx = pick[vv[require][good]]
         normals[idx] = n[good]/length[good,None]
         ids[idx] = labels[i,y[require][good],x[require][good]]
