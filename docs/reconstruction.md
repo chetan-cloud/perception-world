@@ -470,3 +470,39 @@ These are labeled, measured-depth experiments. Leave gap filling and color
 integration off until independent object matching is more reliable. Next
 diagnose rejected observations separately for object identity and local
 surface match, then test recovery on a real sequence with partial occlusion.
+
+### Separate identity evidence: real occlusion check
+
+`--separate-identity` lets an object association vote by proximity to
+distinct stored samples, still requiring the existing rival-distance and
+one-to-one checks. Local position and direction agreement are still
+required before each point can move. The original joint rule is the default.
+
+- Cabinet results were identical under both rules.
+- On the two-sheet diagnostic, separate identity increased correct matches
+  from one to two of four. Only the same sheet matched; the second update
+  moved 382 points. Overall held-out accuracy did not improve.
+- On the independent [BOP LM-O RGB-D test subset](https://huggingface.co/datasets/bop-benchmark/lmo/tree/ecf444aa4ac48ce80a191c2266ad9deec8f5eb23),
+  scene 2, use `python -m scripts.lmo_object_fusion lmo_test_bop19.zip`.
+  Archive SHA-256 is
+  `42d7a15f317476ca3980ee7ec0344b691cbadc796835f0b14f72c89a1dcec421`.
+  Inputs 58, 474, 415 and holdouts 61, 438 were fixed from pose proximity
+  and visibility metadata before depth scoring. Measured depth, visible
+  masks, and the supplied pose of static object 5 are used; local input
+  IDs are remapped so the matcher never sees reference identity. Object
+  10 was 43–57% visible in inputs. This is a labeled single-scene probe,
+  not an automatic-RGB or general pose benchmark.
+
+| Rule | Correct / wrong / unresolved object assignments | Wrong point updates |
+| --- | ---: | ---: |
+| Joint | 0 / 0 / 16 | 0 |
+| Separate | 2 / 2 / 12 | 6 |
+
+At the same 31,777 points, the separate rule incorrectly mapped object 1
+to object 9 in both updates, and six wrong-object points passed the
+surface-direction gate. Both correct assignments were to the designated
+alignment anchor. Its paired error was 215.31 → 215.24 mm on 53,729 shared
+pixels; accurate coverage at 5 cm stayed approximately 5.91%. Managed
+object coverage remained sparse. Do not promote this variant or combine
+it with gap filling. A stronger next comparison is reciprocal,
+visibility-aware object evidence, with a clean boundary rejection test.

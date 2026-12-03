@@ -92,3 +92,22 @@ class ObjectFusionTests(unittest.TestCase):
         out=cloud_from_labeled_geometry(asset,ids,normal_method="plane")
         np.testing.assert_array_equal(out.ids,[101,-1])
         self.assertGreater(abs(n @ out.normals[0]),.999)
+
+    def test_separate_identity_does_not_loosen_point_or_boundary_checks(self):
+        base = cloud([[i,0,z] for z in (0,.04) for i in range(3)], [11]*3+[12]*3)
+        perpendicular = cloud([[i,0,.039] for i in range(3)],[8]*3,(0,1,0))
+        ambiguous = cloud([[i,0,.02] for i in range(3)],[8]*3)
+        for view, expected in ((perpendicular,{8:12}),(ambiguous,{})):
+            out,r=fuse_view(base,view,radius=.05,separation=.005,separate_identity=True)
+            self.assertEqual(r["assignments"],expected)
+            self.assertEqual(r["updated"],0)
+            np.testing.assert_array_equal(out.xyz,base.xyz)
+
+    def test_separate_identity_fuses_only_the_agreeing_points(self):
+        base = cloud([[i,0,0] for i in range(4)],[12]*4)
+        other = ObjectCloud(base.xyz+[0,0,.01],np.full(4,3),
+                            np.array([[0,0,1],[0,1,0],[0,1,0],[0,1,0]]),np.ones(4))
+        out,r=fuse_view(base,other,radius=.05,separation=.005,separate_identity=True)
+        self.assertEqual(r["assignments"],{3:12})
+        self.assertEqual(r["updated"],1)
+        np.testing.assert_allclose(out.xyz[:,2],[.005,0,0,0])

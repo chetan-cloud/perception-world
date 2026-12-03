@@ -33,7 +33,8 @@ if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("fixture",type=Path)
     p.add_argument("--normal-method",choices=("cross","plane"),default="plane")
+    p.add_argument("--separate-identity",action="store_true")
     a=p.parse_args()
     r=replay(a.fixture,normal_method=a.normal_method,labels=labels,frame_ids=[30,36,42,33,39,45],
-             objects={"left_sheet":101,"right_sheet":102})
+             objects={"left_sheet":101,"right_sheet":102},separate_identity=a.separate_identity)
     print(json.dumps(r,indent=2))

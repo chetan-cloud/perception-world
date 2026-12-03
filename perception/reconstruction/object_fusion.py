@@ -64,12 +64,14 @@ def _nearest_distinct(base, view):
 
 
 def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75,
-              normal_agreement=.95):
+              normal_agreement=.95, separate_identity=False):
     """Match view-local labels to stable IDs and refine overlaps at fixed size.
 
     Labels: 0 is background; -1 is unknown. New or ambiguous instances remain
     unresolved rather than getting duplicate IDs. Both clouds must already be
     aligned. The distance parameters use their scene units, not assumed meters.
+    The opt-in separate identity rule votes by spatial support alone; every
+    point update still requires both spatial and normal agreement.
     """
     if (not np.isfinite([radius,separation,min_fraction,normal_agreement]).all()
             or not 0 < radius or not 0 <= separation < radius or min_support < 1
@@ -79,16 +81,17 @@ def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75
     owner = np.full(len(view.xyz),UNASSIGNED)
     proposed = np.flatnonzero(point >= 0)
     owner[proposed] = base.ids[point[proposed]]
-    confident = (dist <= radius) & (rival > dist + separation)
+    spatial_match = (dist <= radius) & (rival > dist + separation)
     normal_ok = np.zeros(len(view.xyz),dtype=bool)
     normal_ok[proposed] = (np.abs(np.einsum("ij,ij->i",view.normals[proposed],
                                           base.normals[point[proposed]])) >= normal_agreement)
-    confident &= normal_ok
+    confident = spatial_match & normal_ok
+    identity_support = spatial_match if separate_identity else confident
     mapping = {}
     local_ids = np.unique(view.ids[view.ids > BACKGROUND])
     for local in local_ids:
         cloud = view.ids == local
-        supporting = cloud & confident
+        supporting = cloud & identity_support
         votes = owner[supporting]
         if votes.size:
             options, counts = np.unique(votes,return_counts=True)
@@ -119,6 +122,10 @@ def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75
     weights[targets] = total
     report = dict(assignments=mapping, unresolved=[int(k) for k in local_ids if k not in mapping],
                   updated=int(len(targets)), point_count=len(xyz))
+    if separate_identity:
+        report["updated_by_view_label"] = dict(
+            Counter(map(int,view.ids[new]))
+        )
     return ObjectCloud(xyz,base.ids.copy(),base.normals.copy(),weights),report
 
 

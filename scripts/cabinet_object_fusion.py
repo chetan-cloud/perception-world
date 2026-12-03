@@ -48,7 +48,7 @@ def depth_cloud(depth, pose, i, *, stride=4, normal_method="cross", labels=label
 
 
 def replay(root, *, normal_method="cross", labels=label_grid, frame_ids=FRAME_IDS,
-           objects=None):
+           objects=None, separate_identity=False):
     objects = {"labeled_cabinet":101,"labeled_floor":0} if objects is None else objects
     tracked = set(objects.values())
     frames = json.loads((root/"frames.json").read_text())["frames"]
@@ -70,7 +70,8 @@ def replay(root, *, normal_method="cross", labels=label_grid, frame_ids=FRAME_ID
             separated = close & (rival>d+.006)
             agreement = np.abs(np.einsum("ij,ij->i",v.normals,cloud.normals[idx]))>=.95
         old_weights=cloud.weights
-        cloud,info=fuse_view(cloud,v,radius=.025,separation=.006)
+        cloud,info=fuse_view(cloud,v,radius=.025,separation=.006,
+                            separate_identity=separate_identity)
         np.testing.assert_array_equal(cloud.ids,seed.ids)
         np.testing.assert_array_equal(cloud.xyz[cloud.ids<0],seed.xyz[seed.ids<0])
         updated=cloud.weights>old_weights
@@ -97,5 +98,7 @@ if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture",type=Path)
     parser.add_argument("--normal-method",choices=("cross","plane"),default="cross")
+    parser.add_argument("--separate-identity",action="store_true")
     args=parser.parse_args()
-    print(json.dumps(replay(args.fixture,normal_method=args.normal_method),indent=2))
+    print(json.dumps(replay(args.fixture,normal_method=args.normal_method,
+                            separate_identity=args.separate_identity),indent=2))
