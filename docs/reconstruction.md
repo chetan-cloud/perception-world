@@ -774,3 +774,42 @@ Do not relax the threshold or choose a midpoint after looking at held-out
 accuracy. Prioritize a contiguous, overlapping RGB capture and a strong
 whole-sequence reconstruction baseline before further tuning sparse
 incremental previews.
+
+### Whole-capture RGB baseline
+
+This experimental CPU route poses the complete RGB capture with calibrated
+COLMAP, then estimates dense depth from photometric agreement across views.
+It starts from a shared PINHOLE calibration and does not receive recorded
+camera poses or depth during reconstruction. Sparse depth percentiles
+define the dense search range; points must agree with another inferred
+RGB depth map before entering the spatially compacted cloud. Hold-out depth
+and input camera centers are opened only after writing reconstruction:
+input centers align the arbitrary metric scale; withheld centers and
+depth score the resulting geometry. No held-out RGB enters either model.
+
+Use the textured-far fixture from the Voxel51 Freiburg 3 archive.
+Starting at 1341839114.665607, take sixteen input timestamps 0.24 seconds
+apart and five held-out timestamps at offsets 0.12, 0.84, 1.56, 2.28
+and 3.00 seconds. The control retains files 00, 04, 08, 12 and 15
+with their original names and the same measured NPZ and holdouts.
+
+```sh
+pip install -e '.[rgb-baseline]'
+python -m scripts.whole_rgb_baseline FIXTURE OUTPUT
+```
+
+| Input frames | Registered | Dense cloud | Exact-pixel accuracy within 5 cm | 3x3 projection within 5 cm |
+| --- | ---: | ---: | ---: | ---: |
+| 5 | 5 | 100,000 | 22.22% | 41.46% |
+| 16 | 16 | 100,000 | 21.00% | 43.10% |
+
+Both were scored on the same 1,337,664 valid pixels in five hold-outs.
+The dense 16-frame result looks fuller than its own sparse feature cloud:
+the textured panels and tabletop become legible from different angles,
+but large holes remain. The exact-pixel score did not improve over the
+five-frame control. The wider 3x3 diagnostic gives more coverage but is
+more permissive and does not indicate a sealed surface. Do not compare
+these numbers directly to unrelated VGGT runs or claim that more frames
+alone helped. Next validate on a fresh close-range capture with broader
+viewpoint coverage, with a separate test for untextured surfaces. No
+incremental changes or unblurring threshold were enabled.
