@@ -745,3 +745,32 @@ depth-agreeing projected pixels and the fourth had eleven. No path
 supports a claim that short moves alone solve registration or seams.
 Prefer checking actual overlap on each capture before attempting
 fusion; keep the default and blur criteria unchanged.
+
+### Check whether a midpoint actually overlaps
+
+Run `python -m scripts.lmo_capture_steps lmo_test_bop19.zip --overlap-bridge`.
+Add `--cabinet-fixture DIR` for the adjacent-view positive control.
+The candidate pool uses calibration poses, excludes holdouts and endpoints,
+and requires each move to be no more than 90% of the direct move. Choose
+from captured midpoints using measured depth and masks. Require at least
+20 depth-agreeing samples and 4% of source samples in all four directed
+overlap checks (start ↔ middle and middle ↔ end). Agreement is within
+2.5 cm and inside the same object's destination mask. Choose the highest
+minimum share, then most agreeing samples, then the lowest frame ID.
+No held-out view is used in these decisions.
+
+- In the two LM-O paths, there were 3 and 6 candidate midpoint poses.
+  No midpoint was accepted for either object in either path. Every
+  candidate had at least one required direction with no agreeing
+  pixels. The two historical controls still reproduced exactly; there
+  is no third matched-budget accuracy result for an abstained bridge.
+- A distinct real adjacent-view fixture (TUM cabinet frames 30/36/42)
+  accepted frame 36. The four directed checks had 98.3–99.6% support.
+  This is a positive control for the gate, not evidence of RGB-only
+  relocalization or a validated production threshold.
+
+Keep the no-merge fallback: failed bridges can remain separate references.
+Do not relax the threshold or choose a midpoint after looking at held-out
+accuracy. Prioritize a contiguous, overlapping RGB capture and a strong
+whole-sequence reconstruction baseline before further tuning sparse
+incremental previews.

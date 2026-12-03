@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 
-from scripts.lmo_capture_steps import matched_additions
+from scripts.lmo_capture_steps import choose_bridge, matched_additions
 
 
 class CaptureStepTests(unittest.TestCase):
@@ -24,3 +24,11 @@ class CaptureStepTests(unittest.TestCase):
         seed=np.zeros((2,3))
         out=matched_additions(seed,np.empty((0,3)),np.ones((4,3)))
         self.assertTrue(all(len(x)==0 for x in out))
+
+    def test_bridge_needs_every_direction_not_just_one_strong_leg(self):
+        rows={7:[(90,100),(90,100),(85,100),(1,100)],
+              8:[(22,80),(26,80),(27,80),(32,80)],
+              9:[(35,100),(35,100),(36,100),(31,100)]}
+        self.assertIsNone(choose_bridge({7:rows[7]}))
+        self.assertEqual(choose_bridge(rows),9)
+        self.assertIsNone(choose_bridge({10:[(100,3000)]*4}))
