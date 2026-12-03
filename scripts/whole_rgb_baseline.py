@@ -42,7 +42,25 @@ def sfm(root, out, k=TUM_FR3_K):
     return names,poses,xyz,rgbs,(near,far)
 
 
-def dense_reconstruct(images,poses,k,bounds,*,steps=96,max_points=100000,matching_gamma=1.):
+def local_contrast_details(gray, *, noise=.015):
+    """Noise-limited contrast signal used for geometry, never for output color."""
+    import cv2
+
+    residual = gray - cv2.blur(gray, (7, 7))
+    energy = cv2.blur(residual * residual, (7, 7))
+    return .10 * np.clip(residual / np.sqrt(energy + noise**2), -2.5, 2.5)
+
+
+def original_rgb_grid(photo, shape):
+    """Nearest actual full-resolution pixel at each resized pixel center."""
+    h,w=shape
+    yy=np.minimum(((np.arange(h)+.5)*photo.shape[0]/h).astype(int),photo.shape[0]-1)
+    xx=np.minimum(((np.arange(w)+.5)*photo.shape[1]/w).astype(int),photo.shape[1]-1)
+    return photo[yy[:,None],xx[None,:]]
+
+
+def dense_reconstruct(images,poses,k,bounds,*,steps=96,max_points=100000,matching_gamma=1.,
+                      matching_detail=0., source_rgb=None):
     import cv2
 
     cv2.setNumThreads(2)
@@ -51,7 +69,12 @@ def dense_reconstruct(images,poses,k,bounds,*,steps=96,max_points=100000,matchin
         raise ValueError("Matching gamma must be in (0,1]")
     if matching_gamma != 1.:
         gray **= matching_gamma
+    if not 0 <= matching_detail <= 1:
+        raise ValueError("Detail weight must be in [0,1]")
+    details = [local_contrast_details(g) for g in gray] if matching_detail else None
     h,w=gray.shape[1:]
+    if source_rgb is not None and len(source_rgb)!=len(images):
+        raise ValueError("One original RGB frame is required per posed image")
     y,x=np.indices((h,w))
     rays=np.stack((x,y,np.ones_like(x)),axis=-1)@np.linalg.inv(k).T
     zvals=1/np.linspace(1/bounds[0],1/bounds[1],steps)
@@ -70,18 +93,23 @@ def dense_reconstruct(images,poses,k,bounds,*,steps=96,max_points=100000,matchin
             pr=poses[j,:3,:3].T
             a=rays@(k @ pr @ pose[:3,:3]).T
             b=k@pr@(pose[:3,3]-poses[j,:3,3])
-            transforms.append((a,b,gray[j]))
+            transforms.append((a,b,gray[j],details[j] if details is not None else None))
         cost=np.full((steps,h,w),np.inf,np.float32)
         for zi,z in enumerate(zvals):
             best=np.full((h,w),np.inf,np.float32); second=best.copy()
-            for a,b,source in transforms:
+            for a,b,source,source_detail in transforms:
                 proj=a*z+b
                 uv=np.divide(proj[:,:,:2],proj[:,:,2,None],out=np.full_like(proj[:,:,:2],-1),
                              where=proj[:,:,2,None]>1e-7)
                 u,v=uv.transpose(2,0,1).astype(np.float32)
                 moved=cv2.remap(source,u,v,cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT)
                 ok=(u>=2)&(u<w-2)&(v>=2)&(v<h-2)
-                err=cv2.blur(abs(g-moved),(7,7))
+                err=abs(g-moved)
+                if details is not None:
+                    moved_detail=cv2.remap(source_detail,u,v,cv2.INTER_LINEAR,
+                                           borderMode=cv2.BORDER_CONSTANT)
+                    err=(1-matching_detail)*err+matching_detail*abs(details[i]-moved_detail)
+                err=cv2.blur(err,(7,7))
                 err[cv2.blur(ok.astype(np.float32),(7,7))<.99]=np.inf
                 second=np.where(err<best,best,np.minimum(second,err))
                 best=np.minimum(best,err)
@@ -109,7 +137,8 @@ def dense_reconstruct(images,poses,k,bounds,*,steps=96,max_points=100000,matchin
             support[ii]+=abs(q[ii,2]-match)<=.025*np.maximum(q[ii,2],match)
         keep=support>0
         points.append(world[keep])
-        colors.append(rgb[ok][keep])
+        original=rgb if source_rgb is None else original_rgb_grid(source_rgb[i],(h,w))
+        colors.append(original[ok][keep])
     xyz,rgb=np.concatenate(points),np.concatenate(colors)
     if not len(xyz):
         raise RuntimeError("Dense estimates did not agree across RGB views")

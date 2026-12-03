@@ -1,0 +1,14 @@
+const assert = require("node:assert/strict");
+const {fillPreviewBackdrop}=require("../scripts/room_blur_backdrop.js");
+const image=new Uint8Array(10*12*4);
+image.set([63,42,17,255],0);
+const copy=image.slice();
+const result=fillPreviewBackdrop(image,10,12,[201,131,130]);
+assert.deepEqual(image,copy);
+assert.equal(result.supportedCells,1);
+assert.equal(result.blurCells,119);
+assert.deepEqual(Array.from(result.rgba.slice(-4)),[63,42,17,255]);
+const none=fillPreviewBackdrop(new Uint8Array(16),2,2,[32,31,30]);
+assert.equal(none.supportedCells,0);
+assert.deepEqual(Array.from(none.rgba.slice(-4)),[32,31,30,255]);
+console.log("Full opacity, source-color consistency, and no-depth fallback checked.");

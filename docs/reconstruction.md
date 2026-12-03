@@ -959,3 +959,43 @@ This is a visual fit: the three withheld views gained 33,869 / 21,098 /
 8,304 rendered pixels in the target screen proposal, but only two newly
 covered locations had sparse reference depth. No TV-depth accuracy claim
 is supported. Reflections use one source image and are not relit by view.
+
+#### Early matching loop and continuous preview
+
+`scripts/mipnerf_dense_loop.py RAW BASELINE_RUN OUTPUT` compares four
+gray-image matching signals at fixed camera poses and 100,000 raw
+points per arm, plus six gap-only surface-fill settings. The local detail
+signal is noise-limited and is used for depth only. Output colors for
+the early arms select literal full-resolution RGB pixels from the real
+input images. No dark recoloring, object-specific outline or TV patch
+enters this benchmark.
+
+On the living-room capture, the combined early shadow and local-detail
+signal improved sparse dark depth agreement from 54.43% to 69.79% (within
+2%, same 3×3 footprint), but reduced bright agreement from 62.13% to
+56.37%. The gap-only 18-pixel completion arm reached 73.28% dark and
+58.47% bright; the 12-pixel arm was close. Neither replaced the stronger
+existing living-room merge. Adding only well-supported dark candidates
+from the early loop to that merge improved overall sparse agreement only
+from 70.29% to 70.35%. These versions were chosen for analysis on the
+same withheld views; they are not independent validation of a final model.
+
+On the separate five-image TUM scene, `scripts/tum_dense_loop_check.py
+FIXTURE BASELINE OUTPUT` uses withheld sensor depth: with the same point
+footprint, accuracy coverage within 5 cm went from 41.46% to 41.78% with
+the early matcher and to 43.26% with gap-only fill. Fill moved no existing
+evaluated pixel depth. New fills were correct within 5 cm at 83.0% of
+covered interior pixels, versus 54.5% near depth edges or invalid-depth
+neighbors. No whole-scene metric or opening-preservation benchmark has
+been solved by this pass.
+
+Build the independent visual fallback with `python scripts/room_viewer/build.py
+BASELINE_RUN DARK_ADDITIONS_NPZ AUTO_DARK_NPZ OUTPUT_HTML`. The viewer
+keeps the previous automatic reconstruction. While orbiting it computes
+a blurred, color-normalized backdrop from currently projected real
+photo colors. The fallback is composited underneath geometry and adds
+no depth or collision surfaces. In the test browser the fallback buffer
+had zero transparent cells at five orbit angles and could be disabled
+to see missing geometry. This meets the tested presentation criterion,
+not the geometry accuracy goal. Entirely unseen sides cannot be
+verified from the fixed five views.
