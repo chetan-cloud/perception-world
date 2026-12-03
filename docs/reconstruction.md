@@ -939,3 +939,23 @@ to measure coverage in the rendered cabinet footprint: 12,919/26,322
 (49.1%) to 23,784/26,322 (90.4%) across two withheld views. This does not
 independently validate those new depths, nor certify the back or textureless
 top of the cabinet. The prototype leaves some unsupported areas blank.
+
+#### Photo-backed TV opacity
+
+`scripts/mipnerf_tv_texture.py RAW BASELINE_RUN SHADOW_ADDITIONS_NPZ AUTO_DARK_NPZ OUTPUT`
+tests a targeted planar TV front. The original points are opaque; the
+see-through effect came from unsampled gaps. The prototype searches for
+actual line segments around approximate TV bezel hints in four of the five
+original photographs, then fits two perpendicular 3D bezel directions.
+The hints identify the TV for this experiment, not its render colors;
+automatic identification is not claimed. Median source line error was
+1.68 px. The visible front is sampled at input-photo pixel spacing, uses
+unchanged RGB from the broadest original view, and is restricted to pixels
+geometrically in frame and not depth-occluded in at least two inputs.
+Adjacent valid pixels form a one-sided textured mesh. Its alpha is opaque
+where rendered, but the viewer preserves prior samples and only fills their
+gaps. No back, beyond-camera continuation, or painted black mask is added.
+This is a visual fit: the three withheld views gained 33,869 / 21,098 /
+8,304 rendered pixels in the target screen proposal, but only two newly
+covered locations had sparse reference depth. No TV-depth accuracy claim
+is supported. Reflections use one source image and are not relit by view.
