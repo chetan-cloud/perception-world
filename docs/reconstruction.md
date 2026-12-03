@@ -544,10 +544,10 @@ matches enough real overlap without allowing cross-object updates.
 
 ### Preview fallback for unrecognized objects
 
-When an object is localized but lacks **both** a usable reference view and
-a confident identity, blur its image detail rather than merging it or
-showing its details with unwarranted confidence. If either kind of evidence
-is present, leave the object sharp. The preview consumes visible per-pixel
+A localized object is sharp only when its mapped surface is sufficient
+and there is either a usable reference view or a confident identity.
+Insufficient or unassessed geometry keeps even recognized objects blurred.
+The preview consumes visible per-pixel
 object IDs (including provisional positive IDs) and explicit evidence
 flags. Background (0) and unassigned pixels without a localized object
 (-1) stay unchanged. A mask-normalized blur uses only samples belonging
@@ -559,12 +559,14 @@ Run:
 perception-preview-uncertain rgb.png visible-ids.npy preview.png --evidence evidence.json
 ```
 
-Example evidence: `{"12":{"usable_reference":true},"19":{"confident_identity":true}}`.
-Any positive ID not listed is treated as missing both flags. The output
+Example evidence: `{"12":{"usable_reference":true,"geometry_sufficient":true},"19":{"confident_identity":true,"geometry_sufficient":false}}`.
+A missing ID or geometry-sufficiency flag keeps the object blurred. The
+flag is an upstream coverage assessment, not an automatic point-count
+threshold; densely sampling one face does not imply complete geometry. The output
 is a new PNG; the rendered input, ID buffer, source photos and scene
 geometry remain intact. This is an optional output step for rendered views
-with object masks; it is not yet wired into the interactive point-cloud
-viewer or an automatic identity classifier. It is a visual uncertainty cue,
+with object masks; the same display rule applies independently in the interactive viewer.
+It does not run an automatic identity classifier. It is a visual uncertainty cue,
 not a privacy redaction guarantee.
 
 ### Interactive uncertainty viewer
@@ -582,7 +584,7 @@ zoom. On every redraw the nearest visible object owns each projected
 pixel. The blur samples only pixels from that owner, so a known
 neighbor or foreground occluder stays sharp. A viewer integration can
 dispatch a document `scene-evidence` CustomEvent with
-`{id, usable_reference, confident_identity}` to update the display
+`{id, usable_reference, confident_identity, geometry_sufficient}` to update the display
 without re-exporting. The repository Colab notebook adds an optional
 object-aware HTML export; its ordinary unlabeled viewer is unchanged.
 The canvas renderer and keyboard/evidence events are exercised in
@@ -608,7 +610,28 @@ This exactly matches the single-reference reciprocal association counts.
 The hidden object was not recovered in the reappearance view. Held-out
 accurate coverage stayed near 5.89% and 4.09% for the multi-reference
 seeds and updates; scene-wide accuracy did not materially improve
-by adding points through fusion. No wrong points moved in either group.
+after moving points through fusion. No wrong points moved in either group.
 This does not establish reliable identity. Keep gap-fill integration and
 color off. Next consider identity cues from the appearance of visible
 regions rather than more samples alone, and keep the reciprocal veto.
+
+### Masked appearance cues under a geometry veto
+
+Run the LM-O replay with `--multi-reference --appearance` and with and
+without `--other`. Use the same fixed seed, extra references and point
+budget as the multi-reference reciprocal control. Two pixels at the
+visible mask edge are removed before measuring color. At least 80 usable
+pixels are needed for a bilinearly binned, normalized RGB-chromaticity
+histogram. A proposal needs a similarity of at least 0.82 and a 0.10 lead
+over the second object, with competing claims rejected. These thresholds
+were fixed before scoring. The proposal alone never updates geometry:
+it needs at least three distinct nearby, direction-consistent samples
+and must still pass the reverse depth-and-label visibility check.
+
+Across four incoming views, the appearance heuristic proposed 20
+correct and zero incorrect IDs (10 proposals per disjoint view group);
+it did not propose the object that vanished and reappeared. All proposals
+failed the geometry veto, so no point moved and held-out accuracy stayed
+unchanged. These are supplied masks and reference identities on one
+real scene, not a general recognition result. Keep the rule experimental;
+do not allow a color match to mark incomplete geometry as sufficient.

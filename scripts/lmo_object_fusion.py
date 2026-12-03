@@ -8,6 +8,7 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image
 
+from perception.reconstruction.appearance import propose, signatures
 from perception.reconstruction.benchmark import camera_points, compare_depth, render_depth
 from perception.reconstruction.object_fusion import ObjectCloud, cloud_from_labeled_geometry, fuse_view
 
@@ -46,7 +47,7 @@ def reference_seed(seed, references):
     return merged,int((~keep).sum())
 
 
-def replay(archive, *, other=False, multi_reference=False):
+def replay(archive, *, other=False, multi_reference=False, appearance=False):
     inputs,holdouts=(OTHER_INPUTS,OTHER_HOLDOUTS) if other else (INPUTS,HOLDOUTS)
     refs=(OTHER_REFERENCES if other else REFERENCES) if multi_reference else ()
     def read_json(z,name):
@@ -56,7 +57,7 @@ def replay(archive, *, other=False, multi_reference=False):
         with Image.open(BytesIO(z.read(f"{SCENE}/{name}.png"))) as im:
             return np.asarray(im)
 
-    raw,annotated=[],[]
+    raw,annotated,rgbs=[],[],[]
     with ZipFile(archive) as z:
         cams, poses, info = (read_json(z,n) for n in ("scene_camera","scene_gt","scene_gt_info"))
         for frame in inputs+refs+holdouts:
@@ -79,6 +80,8 @@ def replay(archive, *, other=False, multi_reference=False):
             depth = image(z,f"depth/{frame:06d}").astype(float)*cams[str(frame)]["depth_scale"]/1000
             raw.append((depth,c2w,k,rot,t))
             if frame in inputs+refs:
+                if appearance:
+                    rgbs.append(image(z,f"rgb/{frame:06d}")[...,:3])
                 masks = [(g["obj_id"],image(z,f"mask_visib/{frame:06d}_{j:06d}")>0)
                          for j,g in enumerate(gt)]
                 if len({i for i,_ in masks})!=len(masks):
@@ -86,7 +89,7 @@ def replay(archive, *, other=False, multi_reference=False):
                 annotated.append((masks,{str(g["obj_id"]):t["visib_fract"]
                                           for g,t in zip(gt,info[str(frame)])}))
 
-    clouds, expected, projections=[], [], []
+    clouds, expected, projections, appearances=[], [], [], []
     for v,((depth,c2w,k,rot,t),(masks,_)) in enumerate(zip(raw,annotated)):
         h,w=depth.shape
         y,x=np.mgrid[0:h:3,0:w:3]
@@ -104,6 +107,8 @@ def replay(archive, *, other=False, multi_reference=False):
             labels[mask & ~overlap]=inverse[obj]
         clouds.append(cloud_from_labeled_geometry(data,labels[None],normal_method="plane"))
         projections.append((data["world_to_camera"][0],k,depth,labels))
+        if appearance:
+            appearances.append(signatures(rgbs[v],labels))
         expected.append(gt_ids)
     seed=clouds[0]
     views=clouds[1:len(inputs)]
@@ -117,18 +122,27 @@ def replay(archive, *, other=False, multi_reference=False):
     else:
         multi,replaced=seed,0
     rules=("joint","separate","reciprocal")+ (("multi_reciprocal",) if refs else ())
+    if appearance:
+        rules+=("appearance_reciprocal",)
+        references=[appearances[0],*appearances[len(inputs):]]
     for rule in rules:
-        original=multi if rule=="multi_reciprocal" else seed
+        original=multi if rule in ("multi_reciprocal","appearance_reciprocal") else seed
         updated=original
         rows=[]
-        for v,ref,project in zip(views,expected[1:],projections[1:]):
+        for j,(v,ref,project) in enumerate(zip(views,expected[1:],projections[1:]),1):
             old=updated
+            hints=propose(appearances[j],references) if rule=="appearance_reciprocal" else None
             updated,report=fuse_view(old,v,radius=.025,separation=.006,
                                      separate_identity=(rule!="joint"),
-                                     reverse_projection=project if "reciprocal" in rule else None)
+                                     reverse_projection=project if "reciprocal" in rule else None,
+                                     appearance_hints=hints)
             np.testing.assert_array_equal(original.ids,updated.ids)
             np.testing.assert_array_equal(old.xyz[old.ids<0],updated.xyz[old.ids<0])
             mapping=report["assignments"]
+            if hints is not None:
+                report["appearance_proposals"]=hints
+                report["proposal_correct"]=sum(ref[x]==y for x,y in hints.items())
+                report["proposal_wrong"]=sum(ref[x]!=y for x,y in hints.items())
             incorrect=[x for x,y in mapping.items() if ref[x]!=y]
             rows.append(dict(**report,
                              correct=sum(ref[x]==y for x,y in mapping.items()),
@@ -159,5 +173,7 @@ if __name__=="__main__":
     p.add_argument("--other",action="store_true",help="Use the disjoint validation view group")
     p.add_argument("--multi-reference",action="store_true",
                    help="Compare manually associated reference views at equal point counts")
+    p.add_argument("--appearance",action="store_true",help="Test masked color proposals under a geometry veto")
     a=p.parse_args()
-    print(json.dumps(replay(a.archive,other=a.other,multi_reference=a.multi_reference),indent=2))
+    print(json.dumps(replay(a.archive,other=a.other,multi_reference=a.multi_reference,
+                            appearance=a.appearance),indent=2))

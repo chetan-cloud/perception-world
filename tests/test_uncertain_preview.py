@@ -6,19 +6,20 @@ from perception.reconstruction.uncertain_preview import PreviewEvidence, blur_un
 
 
 class UncertainPreviewTests(unittest.TestCase):
-    def test_only_objects_missing_both_flags_blur(self):
-        grid=np.repeat([1,2,3,4,0,-1],12)[None,:].repeat(20,axis=0)
+    def test_both_identity_evidence_and_geometry_are_needed_to_stay_sharp(self):
+        grid=np.repeat([1,2,3,4,5,0,-1],12)[None,:].repeat(20,axis=0)
         y,x=np.indices(grid.shape)
         rgb=np.repeat(((x+y)%2*255).astype(np.uint8)[...,None],3,axis=-1)
         original=rgb.copy()
         out,changed=blur_uncertain_objects(rgb,grid,{
-            1:PreviewEvidence(False,False),
-            2:PreviewEvidence(True,False),
-            3:PreviewEvidence(False,True),
+            1:PreviewEvidence(False,False,True),
+            2:PreviewEvidence(True,False,True),
+            3:PreviewEvidence(False,True,True),
+            5:PreviewEvidence(True,True,False),
         },radius=3)
-        self.assertEqual(changed,{1:240,4:240})
-        np.testing.assert_array_equal(out[~np.isin(grid,[1,4])],
-                                      original[~np.isin(grid,[1,4])])
+        self.assertEqual(changed,{1:240,4:240,5:240})
+        np.testing.assert_array_equal(out[~np.isin(grid,[1,4,5])],
+                                      original[~np.isin(grid,[1,4,5])])
         self.assertLess(out[grid==1].std(),20)
         np.testing.assert_array_equal(rgb,original)
 

@@ -1,5 +1,10 @@
 "use strict";
 
+function displaySharp(status) {
+  return status?.geometry_sufficient === true &&
+    (status.usable_reference === true || status.confident_identity === true);
+}
+
 function frame(scene, width, height, camera, blur = true) {
   const {points, rgb, ids, evidence} = scene;
   const colors = new Uint8ClampedArray(width * height * 4);
@@ -30,7 +35,7 @@ function frame(scene, width, height, camera, blur = true) {
   const boxes = new Map();
   for (let i = 0; i < owner.length; i++) {
     const id = owner[i], status = evidence[id];
-    if (id <= 0 || status?.usable_reference || status?.confident_identity) continue;
+    if (id <= 0 || displaySharp(status)) continue;
     const x = i % width, y = Math.floor(i / width);
     const b = boxes.get(id);
     if (!b) boxes.set(id, [x, y, x, y]);
@@ -83,8 +88,7 @@ function start(doc) {
     const {colors, owner} = frame(scene, canvas.width, canvas.height, camera);
     ctx.putImageData(new ImageData(colors, canvas.width, canvas.height), 0, 0);
     const uncertain = new Set();
-    for (const id of owner) if (id > 0 && !scene.evidence[id]?.usable_reference
-                                && !scene.evidence[id]?.confident_identity) uncertain.add(id);
+    for (const id of owner) if (id > 0 && !displaySharp(scene.evidence[id])) uncertain.add(id);
     status.textContent = uncertain.size + " visible unresolved object" + (uncertain.size === 1 ? "" : "s");
   };
   const redraw = () => {
@@ -124,8 +128,10 @@ function start(doc) {
   doc.addEventListener("scene-evidence", e => {
     const d = e.detail;
     if (!Number.isInteger(d?.id) || d.id <= 0 || !scene.ids.includes(d.id)) return;
-    if (typeof d.usable_reference !== "boolean" || typeof d.confident_identity !== "boolean") return;
-    scene.evidence[d.id] = {usable_reference:d.usable_reference, confident_identity:d.confident_identity};
+    if ([d.usable_reference, d.confident_identity, d.geometry_sufficient]
+        .some(v => typeof v !== "boolean")) return;
+    scene.evidence[d.id] = {usable_reference:d.usable_reference,
+      confident_identity:d.confident_identity, geometry_sufficient:d.geometry_sufficient};
     redraw();
   });
   draw();

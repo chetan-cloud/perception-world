@@ -96,7 +96,8 @@ def _reverse_support(base, projection, radius):
 
 
 def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75,
-              normal_agreement=.95, separate_identity=False, reverse_projection=None):
+              normal_agreement=.95, separate_identity=False, reverse_projection=None,
+              appearance_hints=None):
     """Match view-local labels to stable IDs and refine overlaps at fixed size.
 
     Labels: 0 is background; -1 is unknown. New or ambiguous instances remain
@@ -111,6 +112,8 @@ def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75
             or not 0 < radius or not 0 <= separation < radius or min_support < 1
             or not .5 < min_fraction <= 1 or not 0 < normal_agreement <= 1):
         raise ValueError("Invalid fusion controls")
+    if appearance_hints is not None and reverse_projection is None:
+        raise ValueError("Appearance hints require the reverse geometry veto")
     point, dist, rival = _nearest_distinct(base,view)
     owner = np.full(len(view.xyz),UNASSIGNED)
     proposed = np.flatnonzero(point >= 0)
@@ -125,6 +128,12 @@ def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75
     local_ids = np.unique(view.ids[view.ids > BACKGROUND])
     for local in local_ids:
         cloud = view.ids == local
+        if appearance_hints is not None:
+            stable=appearance_hints.get(int(local),UNASSIGNED)
+            safe=cloud & confident & (owner==stable)
+            if stable>BACKGROUND and np.unique(point[safe]).size>=min_support:
+                mapping[int(local)]=int(stable)
+            continue
         supporting = cloud & identity_support
         votes = owner[supporting]
         if votes.size:
@@ -160,7 +169,7 @@ def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75
     weights[targets] = total
     report = dict(assignments=mapping, unresolved=[int(k) for k in local_ids if k not in mapping],
                   updated=int(len(targets)), point_count=len(xyz))
-    if separate_identity:
+    if separate_identity or appearance_hints is not None:
         report["updated_by_view_label"] = dict(
             Counter(map(int,view.ids[new]))
         )

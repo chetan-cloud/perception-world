@@ -15,7 +15,7 @@ class ObjectViewerTests(unittest.TestCase):
         js = """
         const {strict:assert}=require("node:assert");
         const {frame,start}=require(process.argv[1]);
-        let scene={points:[],ids:[],rgb:[],evidence:{2:{usable_reference:true}}};
+        let scene={points:[],ids:[],rgb:[],evidence:{2:{usable_reference:true,geometry_sufficient:true}}};
         for(let x=-28;x<=28;x++) for(let y=-14;y<=14;y++) {
           scene.points.push([x*.014,y*.014,x<0?-.12:.05]);
           scene.ids.push(x<0?1:2);
@@ -44,7 +44,9 @@ class ObjectViewerTests(unittest.TestCase):
         const first=canvas.last;
         handlers.keydown({key:"ArrowRight",preventDefault(){}});
         assert.notDeepEqual(canvas.last,first);
-        events["scene-evidence"]({detail:{id:1,usable_reference:false,confident_identity:true}});
+        events["scene-evidence"]({detail:{id:1,usable_reference:true,confident_identity:true,geometry_sufficient:false}});
+        assert.match(status.textContent,/^1 /);
+        events["scene-evidence"]({detail:{id:1,usable_reference:false,confident_identity:true,geometry_sufficient:true}});
         assert.match(status.textContent,/^0 /);
         assert.deepEqual(canvas.last,frame(scene,128,96,{yaw:-.10,pitch:-.20,zoom:.82},false).colors);
         """

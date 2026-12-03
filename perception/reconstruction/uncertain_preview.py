@@ -12,14 +12,20 @@ from PIL import Image, ImageFilter
 class PreviewEvidence:
     usable_reference: bool = False
     confident_identity: bool = False
+    geometry_sufficient: bool = False
 
     def __post_init__(self):
-        if type(self.usable_reference) is not bool or type(self.confident_identity) is not bool:
+        if any(type(v) is not bool for v in (self.usable_reference,self.confident_identity,
+                                              self.geometry_sufficient)):
             raise ValueError("Evidence flags must be booleans")
+
+    @property
+    def display_sharp(self):
+        return self.geometry_sufficient and (self.usable_reference or self.confident_identity)
 
 
 def blur_uncertain_objects(rgb, labels, evidence=None, *, radius=8.):
-    """Blur only visible object regions with neither type of support.
+    """Blur visible objects unless their geometry and identity evidence are sufficient.
 
     Labels > 0 are localized candidate objects, including provisional IDs.
     Label 0 is background; -1 is unassigned with no identifiable silhouette.
@@ -42,7 +48,7 @@ def blur_uncertain_objects(rgb, labels, evidence=None, *, radius=8.):
     pad=min(max(height,width),int(np.ceil(4*radius))) if radius<max(height,width) else max(height,width)
     for label in np.unique(labels[labels>0]):
         status=evidence.get(int(label),unknown)
-        if status.usable_reference or status.confident_identity:
+        if status.display_sharp:
             continue
         ys,xs=np.nonzero(labels==label)
         y0,y1=max(0,int(ys.min())-pad),min(height,int(ys.max())+1+pad)
