@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Living room | 3D reconstruction</title>
+<style>
+:root{color-scheme:dark;--bg:#0d151b;--panel:#18242b;--line:#33454f;--ink:#f2f6f7;--muted:#bdcbd1;--mint:#94e3ce}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+main{max-width:1090px;margin:auto;padding:clamp(12px,3.3vw,37px)}
+.tag{margin:0 0 6px;color:var(--mint);font-weight:700;text-transform:uppercase;letter-spacing:.12em;font-size:12px}
+h1{font-size:clamp(28px,5vw,45px);line-height:1.04;margin:0}
+p{color:var(--muted);margin:.65em 0 1em}
+.bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px 14px 0 0;padding:10px}
+.modes,.tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+button{background:#20313b;color:var(--ink);border:1px solid #49606d;border-radius:7px;padding:8px 11px;cursor:pointer;font:inherit}
+button[aria-pressed=true]{background:var(--mint);color:#092620;border-color:var(--mint);font-weight:650}
+button:focus-visible,canvas:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+label{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:13px;margin:0 4px}
+input{accent-color:var(--mint)}input[type=range]{width:78px}
+#viewport{position:relative;width:100%;aspect-ratio:3/2;max-height:73vh;min-height:280px;border:1px solid var(--line);border-top:0;border-radius:0 0 14px 14px;overflow:hidden;background:radial-gradient(ellipse at center,#16232c,#0b1218 80%)}
+canvas{width:100%;height:100%;position:absolute;inset:0;display:block}
+#viewport.inspect{background:#404f60}
+
+#room{touch-action:none;cursor:grab}
+#room:active{cursor:grabbing}
+#badge{position:absolute;bottom:11px;left:11px;color:var(--mint);background:#112029ed;border:1px solid #3e5d62;padding:5px 9px;border-radius:7px;font-size:12px;pointer-events:none}
+#error{display:none;position:absolute;inset:auto 8% 12%;background:#15232d;color:white;border:1px solid #577287;border-radius:10px;padding:12px;text-align:center}
+#backup{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+footer{display:flex;gap:6px 25px;flex-wrap:wrap;justify-content:space-between;color:var(--muted);margin-top:10px;font-size:13px}
+details{font-size:14px;color:var(--muted);margin-top:13px}
+a{color:var(--mint)}
+@media(max-width:560px){.bar{padding:8px}.tools{gap:4px}button{padding:7px 8px}label{margin:0 2px}input[type=range]{width:60px}}
+</style></head><body>
+<main>
+<p class="tag">Five-photo reconstruction</p>
+<h1>Living room · photo-textured meshes</h1>
+<p>The mesh samples color from the actual photos, not the corners of each triangle. Compare it with the old coloring without changing the geometry. No blur.</p>
+<div class="bar">
+  <div class="modes" role="group" aria-label="Reconstruction version">
+    <button id="learned" aria-pressed="true">Dots + fill + mesh</button>
+    <button id="meshonly" aria-pressed="false">Meshes only</button>
+    <button id="surface" aria-pressed="false">Dots + mesh</button>
+    <button id="dots" aria-pressed="false">Dots only</button>
+    <button id="added" aria-pressed="false">Highlight inferred points</button>
+  </div>
+  <div class="tools">
+    <label>Photo texture <input type="checkbox" id="photo-texture" checked></label>
+    <label>Surface <select id="filter"><option value="all">All detected objects</option></select></label>
+    <label>Dot size <input id="point-size" type="range" min="1" max="5" step=".25" value="2.5" aria-label="Dot size"></label>
+    <button id="reset" type="button">Reset view</button>
+  </div>
+</div>
+<div id="viewport">
+  <img id="backup" alt="Still render of the completed living-room reconstruction" src="__STILL__">
+  <canvas id="room" tabindex="0" aria-label="Living room point cloud. Use the arrow keys to orbit, plus or minus to zoom."></canvas>
+  <span id="badge" aria-live="polite">Loading reconstruction…</span>
+  <div id="error" role="status">This browser couldn’t start the interactive 3D view. The still render is shown instead.</div>
+</div>
+<footer><span>Drag to orbit · scroll or pinch to zoom · Shift-drag to pan</span><span>No joining across object IDs. Inferred points are not measured.</span></footer>
+<details><summary>What’s in this version?</summary><p>Each mesh face projects into its source camera. Texture changes appearance, not depth. It does not invent the unseen back of an object. Use Highlight inferred points to distinguish proposed depth from the original cloud. There is no blur or synthetic RGB.</p></details>
+</main>
+<script id="meta" type="application/json">__META__</script>
+<script id="positions" type="application/octet-stream">__POSITIONS__</script>
+<script id="colors" type="application/octet-stream">__COLORS__</script>
+<script id="mesh-pos" type="application/octet-stream">__MESH_POS__</script>
+<script id="mesh-rgb" type="application/octet-stream">__MESH_RGB__</script>
+<script id="mesh-uv" type="application/octet-stream">__MESH_UV__</script>
+<script id="photos" type="application/json">__PHOTOS__</script>
+<script>
+"use strict";
+const byId=x=>document.getElementById(x);
+const canvas=byId("room"), badge=byId("badge");
+try {
+  const meta=JSON.parse(byId("meta").textContent);
+  const gl=canvas.getContext("webgl",{alpha:true,antialias:false,premultipliedAlpha:false,stencil:true});
+  if(!gl) throw new Error("WebGL unavailable");
+  const program=gl.createProgram();
+  function shader(type,source){
+    const s=gl.createShader(type); gl.shaderSource(s,source); gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(program,s);
+  }
+  shader(gl.VERTEX_SHADER,`
+    attribute vec3 a_pos, a_color, a_uvq;
+    uniform vec3 u_min, u_span;
+    uniform vec4 u_view;
+    uniform vec4 u_proj;
+    uniform vec2 u_pan;
+    uniform float u_pivot, u_dot, u_style, u_inspect;
+    varying vec3 v_color, v_uvq;
+    void main() {
+      vec3 p=u_min+a_pos*u_span;
+      p.z-=u_pivot;
+      float xx=u_view.x*p.x+u_view.y*p.z;
+      float zz=u_view.x*p.z-u_view.y*p.x;
+      float yy=u_view.z*p.y-u_view.w*zz;
+      float z=u_view.w*p.y+u_view.z*zz+u_proj.z;
+      gl_Position=vec4((xx+u_pan.x)*u_proj.x,(yy+u_pan.y)*u_proj.y,z*1.0005-0.16,z);
+      gl_PointSize=u_dot;
+      vec3 rgb = u_inspect>.5 ? sqrt(a_color) : a_color;
+      v_uvq=a_uvq;
+      v_color=u_style>1.5 ? vec3(.24, .96, .86) : (u_style>.5 ? rgb*.26 : rgb);
+    }`);
+  shader(gl.FRAGMENT_SHADER,`
+    precision highp float;
+    uniform float u_textured;
+    uniform sampler2D u_photo;
+    varying vec3 v_color, v_uvq;
+    void main() {
+      vec3 rgb=v_color;
+      if(u_textured>.5 && v_uvq.z>0.) {
+        vec2 uv=v_uvq.xy/v_uvq.z;
+        if(all(greaterThanEqual(uv,vec2(0.))) && all(lessThanEqual(uv,vec2(1.))))
+          rgb=texture2D(u_photo,uv).rgb;
+      }
+      gl_FragColor=vec4(rgb,1.);
+    }`);
+  gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  function upload(id,target=gl.ARRAY_BUFFER) {
+    const text=atob(byId(id).textContent), array=Uint8Array.from(text,x=>x.charCodeAt(0));
+    const buf=gl.createBuffer();
+    gl.bindBuffer(target,buf);gl.bufferData(target,array,gl.STATIC_DRAW);
+    return buf;
+  }
+  function bind(buffer,name,type) {
+    const a=gl.getAttribLocation(program,name);
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,type,true,0,0);
+  }
+  const pos=upload("positions"),rgbBuffer=upload("colors"),
+    meshPos=upload("mesh-pos"),meshRgb=upload("mesh-rgb"),meshUv=upload("mesh-uv");
+  if(!gl.getContextAttributes().stencil) throw new Error("Stencil support unavailable");
+  const uvLoc=gl.getAttribLocation(program,"a_uvq");
+  const photoTextures=JSON.parse(byId("photos").textContent).map(uri=>{
+    const entry={texture:gl.createTexture(),ready:false};
+    const photo=new Image();
+    photo.onload=()=>{
+      gl.bindTexture(gl.TEXTURE_2D,entry.texture);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,photo);
+      entry.ready=true;
+      document.documentElement.dataset.texturesReady=photoTextures.every(x=>x.ready)?"yes":"partial";
+      request();
+    };
+    photo.src=uri;
+    return entry;
+  });
+  function pointsMode(){
+    gl.disableVertexAttribArray(uvLoc);
+    gl.vertexAttrib3f(uvLoc,0,0,1);
+    gl.uniform1f(uniforms.textured,0);
+  }
+  const uniforms=Object.fromEntries(["min","span","view","proj","pan","pivot","dot","style","inspect","textured","photo"].map(k=>[k,gl.getUniformLocation(program,"u_"+k)]));
+  gl.uniform3fv(uniforms.min,meta.min); gl.uniform3fv(uniforms.span,meta.span);
+  gl.uniform1f(uniforms.pivot,meta.pivot);
+  gl.uniform1i(uniforms.photo,0);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0,0,0,0);
+  const select=byId("filter");
+  for(const obj of meta.objects){
+    const option=document.createElement("option");
+    option.value=String(obj.id);option.textContent=obj.label+" "+obj.id;
+    select.append(option);
+  }
+  const text={learned:"Depth fill · inferred from photos",meshonly:"Stitched meshes only",surface:"Dots + meshes",dots:"Original points only",added:"Teal · inferred depth additions"};
+  let mode="learned", yaw=0,pitch=0,zoom=1,panX=0,panY=0,scheduled=false;
+  const limit=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+  const pointers=new Map();
+  function show(){
+    scheduled=false;
+    const box=canvas.getBoundingClientRect(), dpr=Math.min(window.devicePixelRatio||1,1.8);
+    const w=Math.max(1,Math.round(box.width*dpr)), h=Math.max(1,Math.round(box.height*dpr));
+    if(canvas.width!==w||canvas.height!==h){
+      canvas.width=w; canvas.height=h;
+    }
+    gl.viewport(0,0,w,h);
+    gl.stencilMask(255);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);
+    pointsMode(); bind(pos,"a_pos",gl.UNSIGNED_SHORT);bind(rgbBuffer,"a_color",gl.UNSIGNED_BYTE);
+    if(mode!=="dots"){
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilFunc(gl.ALWAYS,1,255);
+      gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
+    }
+    gl.uniform4f(uniforms.proj,meta.fovscale*Math.min(1,w/h/meta.imageAspect)*h/w,
+      meta.fovscale*Math.min(1,w/h/meta.imageAspect),meta.pivot*zoom,0);
+    gl.uniform4f(uniforms.view,Math.cos(yaw),Math.sin(yaw),Math.cos(pitch),Math.sin(pitch));
+    gl.uniform2f(uniforms.pan,panX,panY);
+    gl.uniform1f(uniforms.dot,Number(byId("point-size").value)*dpr);
+    gl.uniform1f(uniforms.inspect,0);
+    gl.uniform1f(uniforms.style,mode==="added"?1:0);
+    if(mode!=="meshonly")gl.drawArrays(gl.POINTS,0,meta.points);
+    if(mode!=="dots"){
+      gl.stencilMask(255);
+      gl.stencilFunc(gl.EQUAL,0,255);
+      gl.stencilOp(gl.KEEP,gl.KEEP,gl.INCR);
+      gl.enable(gl.CULL_FACE);gl.frontFace(gl.CW);
+      bind(meshPos,"a_pos",gl.UNSIGNED_SHORT);bind(meshRgb,"a_color",gl.UNSIGNED_BYTE);
+      bind(meshUv,"a_uvq",gl.FLOAT);
+      gl.uniform1f(uniforms.style,0);
+      for(const group of meta.groups){
+        if(select.value!=="all"&&select.value!==String(group.id))continue;
+        const p=photoTextures[group.source];
+        const textured=p.ready&&byId("photo-texture").checked;
+        gl.uniform1f(uniforms.textured,textured?1:0);
+        if(textured)gl.bindTexture(gl.TEXTURE_2D,p.texture);
+        gl.drawArrays(gl.TRIANGLES,group.offset,group.count);
+      }
+      gl.disable(gl.CULL_FACE);
+      if(mode==="learned"||mode==="added"){
+        gl.stencilMask(0);gl.stencilFunc(gl.EQUAL,0,255);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+        pointsMode(); bind(pos,"a_pos",gl.UNSIGNED_SHORT);bind(rgbBuffer,"a_color",gl.UNSIGNED_BYTE);
+        gl.uniform1f(uniforms.style,mode==="added"?2:0);
+        gl.drawArrays(gl.POINTS,meta.points,meta.wide);
+      }
+      gl.disable(gl.STENCIL_TEST);
+    }
+  }
+  function request(){if(!scheduled){scheduled=true;requestAnimationFrame(show);}}
+  function change(k){mode=k;for(const key of Object.keys(text)) byId(key).setAttribute("aria-pressed",String(key===k));badge.textContent=text[k];request();}
+  function reset(){yaw=pitch=panX=panY=0;zoom=1;request();}
+  for(const k of Object.keys(text)) byId(k).addEventListener("click",()=>change(k));
+  byId("point-size").addEventListener("input",request);
+  select.addEventListener("change",request);
+  byId("photo-texture").addEventListener("change",request);
+  byId("reset").addEventListener("click",reset);
+  function adjustZoom(factor) {zoom=limit(zoom*factor,.38,3.6);}
+  canvas.addEventListener("pointerdown",e=>{
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  });
+  canvas.addEventListener("pointermove",e=>{
+    if(!pointers.has(e.pointerId)) return;
+    const prev=pointers.get(e.pointerId), next=[e.clientX,e.clientY];
+    if(pointers.size===2){
+      const other=[...pointers.entries()].find(([id])=>id!==e.pointerId)[1];
+      const dist=pt=>Math.hypot(pt[0]-other[0],pt[1]-other[1]);
+      if(dist(next)>6) adjustZoom(dist(prev)/dist(next));
+    }else{
+      const dx=next[0]-prev[0],dy=next[1]-prev[1];
+      if(e.shiftKey){panX+=dx*.0016*meta.pivot;panY-=dy*.0016*meta.pivot;}
+      else {yaw+=dx*.008;pitch=limit(pitch+dy*.008,-1.47,1.47);}
+    }
+    pointers.set(e.pointerId,next);request();
+  });
+  for(const kind of ["pointerup","pointercancel","lostpointercapture"]) canvas.addEventListener(kind,e=>pointers.delete(e.pointerId));
+  canvas.addEventListener("wheel",e=>{e.preventDefault();adjustZoom(Math.exp(e.deltaY*.0012));request();},{passive:false});
+  canvas.addEventListener("keydown",e=>{
+    if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","+","=","-","0"].includes(e.key)) return;
+    e.preventDefault();
+    if(e.key==="ArrowLeft") yaw-=.12;
+    if(e.key==="ArrowRight") yaw+=.12;
+    if(e.key==="ArrowUp") pitch=limit(pitch-.12,-1.47,1.47);
+    if(e.key==="ArrowDown") pitch=limit(pitch+.12,-1.47,1.47);
+    if(e.key==="+"||e.key==="=") adjustZoom(.9);
+    if(e.key==="-") adjustZoom(1.1);
+    if(e.key==="0") reset();
+    request();
+  });
+  new ResizeObserver(request).observe(canvas);
+  change("learned");
+} catch (e) {
+  console.error(e);
+  canvas.style.display="none";
+  byId("backup").style.display=byId("error").style.display="block";
+  badge.textContent="Still preview";
+}
+</script></body></html>

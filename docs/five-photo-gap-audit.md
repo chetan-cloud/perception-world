@@ -1,0 +1,87 @@
+# Five-photo gap checks
+
+Do not use the images held out for measurement to create filling geometry.
+Texture overlays and projected appearance are not measured depth. The viewer
+keeps original dots, inferred depth, and photo-textured partial meshes separate.
+
+## Living room
+
+Data: [Mip-NeRF 360](https://jonbarron.info/mipnerf360/), room at the images_4
+resolution. Use real RGB inputs DSCF4667, 4669, 4670, 4673, and 4675;
+DSCF4668, 4671, and 4674 remain held out. This fifth view was selected
+exploratorily on the same holdouts and the scores are not blind. In all arms
+keep the first four views and holdouts fixed.
+
+1. Run `scripts/mipnerf_room_bench.py RAW RUN --fifth-input 4675 --photos POOL`.
+2. Run `scripts/learned_depth_gap_loop.py MODEL DATASET LEARNED --scene room
+   --room-run RUN --sigmas 12 --edge-aware` and select `s12-t40-v2-a0.npz`.
+3. Generate the matching object mesh with `scripts/rgb_object_mesh.py` and
+   stitch local same-instance patches with `scripts/weld_object_patches.py`.
+4. Run `python -m scripts.room_gap_audit DATASET RUN LEARNED/s12-t40-v2-a0.npz
+   OUT --mesh MESH` for the gap map and per-camera report.
+5. Optional photo-textured HTML: run `scripts/build_room_photo_mesh.py RUN MESH
+   LEARNED/s12-t40-v2-a0.npz OBJECTS_JSON FALLBACK_PNG OUTPUT_HTML`. The JSON
+   should contain `mesh_instances`, each with an integer `id` and a
+   human-readable `label`. The texture does not change mesh geometry.
+
+| Scope | Pixels |
+| --- | ---: |
+| Evaluation across three held-outs | 1,212,903 |
+| Covered by the base cloud | 696,376 |
+| Added after learned fill and partial mesh | 366,484 |
+| Still open | 150,043 |
+| Newly filled points with sparse reference agreement within 2% | 1,397/1,895 |
+
+Total coverage is 57.41% to 87.63%. Depth on the rest of the new pixels is
+unverified; the reference comes from sparse COLMAP tracks, not a depth sensor.
+Changing the fifth input from 4676 to 4675 improved the locked learned-only
+comparison from 75.32% to 80.66% sparse reference agreement and from 87.02% to
+87.50% render coverage. Loosening the support tolerance from 4% to 6% in that
+best arm brought coverage to 88.70%, but yielded only nine more net correct
+samples and 51 more wrong-depth samples. Do not promote this tradeoff by default.
+
+`python -m scripts.room_local_gap_fill DATASET RUN LEARNED MESH OUTPUT` tests
+a source-local extension of the 4% fill. The partly corroborated variant adds
+only 398 pixels: just two have reference depth and only one agrees. Stricter
+variants add 30–41 pixels without any checkable improvement. Do not promote.
+
+## Simple object
+
+Data: [Middlebury DinoSparseRing](https://vision.middlebury.edu/mview/data/),
+a photographed matte ceramic dinosaur. It isolates silhouettes and shape
+from room clutter. Download only the DinoSparseRing dataset. No published
+visual hull, bounding box, or depth is used.
+
+`python scripts/dino_five_view_gap_check.py DINO_SPARSE_RING_DIRECTORY OUT`
+
+Inputs are indices 1, 4, 7, 10 and 13 (one-based). The other good mask
+views are strictly reserved for silhouette evaluation. The marked unreliable
+silhouette image 6 is excluded. We fit a visual hull, not a measured mesh.
+A high silhouette score does not distinguish plausible hollow recesses
+from filled volume that never changes the silhouette.
+
+| Mask margin | Held-out silhouette IoU | Missing foreground pixels | Excess pixels |
+| --- | ---: | ---: | ---: |
+| −2 px | 91.86% | 7,987 | 92,777 |
+| 0 px | 90.70% | 4,223 | 112,772 |
+| +2 px | 88.74% | 716 | 144,565 |
+| +4 px | 86.60% | 136 | 177,150 |
+
+Tightening or widening affects inferred geometry. The margin sweep and the
+fifth-photo selection are diagnostics on these fixtures, not universal rules.
+
+### Where the remaining room gaps are
+
+`python -m scripts.room_unseen_track_audit DATASET RUN FILL MESH REPORT_JSON`
+audits the 837 remaining holes with a sparse reference point. 634 had a
+published feature track in at least one input photo, 203 were geometrically
+in-frame but untracked, and zero projected outside all input frames. This is
+a biased sparse sample, **not** a claim about every remaining image pixel.
+Start by recovering visible image evidence, not by drawing synthetic backs.
+
+Five-source-only COLMAP re-injection via `scripts/room_sparse_track_fill.py`
+added 85 held-out pixels using tracks observed in at least three input
+cameras, but only two were independently checkable and both agreed. Local
+surface patches from those tracks added 74, with only two checkable. The
+match set from only the five source photos is too sparse to solve coverage by
+itself. The evaluation-reference tracks are never used as fill inputs.
