@@ -384,3 +384,32 @@ was 22.45% / 14.05%, versus 22.06% / 13.86% for random and 26.18% /
 one textured scene and does not reverse the prior mixed cabinet result.
 Next evaluate fusion of agreeing overlapping geometry against append-only
 updates and full rebuilds, keeping the budget fixed.
+
+### Object-aware overlap fusion (experimental)
+
+Run `python -m scripts.object_fusion_smoke` with the refinement
+dependencies. A saved point cloud keeps per-point stable instance IDs
+(`0` background, `-1` unassigned), so both objects can be loaded and selected
+independently in the shared world coordinate system. The prototype starts
+from a labeled anchor and an already aligned, labeled incoming view. It
+matches temporary labels to stable IDs only when enough distinct anchor
+samples support one object. It abstains on crowded boundaries, conflicting
+surface normals and ambiguous or competing instance claims. At most one
+sample per source view contributes to each weighted point update.
+
+The synthetic scene is two similar foreground surfaces, one partially
+occluded, and a wall. Both object IDs survived two updates even when the
+view-local labels were swapped. Reopening the stored cloud recovered both
+objects and the wall separately. At the unchanged 473-point budget, mean
+absolute depth error to the known surfaces decreased from 8.00 mm to
+2.97 mm (1.60 mm and 4.48 mm on the objects). The control kept the same points
+unchanged: this test isolates overlap fusion, not gap filling or full
+reconstruction. Misaligned photos, novel objects and automatic segmentation
+remain unvalidated; a new object with no match stays unassigned.
+
+`cloud_from_labeled_geometry` projects saved points to their source camera
+and reads a supplied label grid in **model depth coordinates**, not raw
+photo coordinates. It leaves padded, invalid and label/depth boundary
+samples unassigned. Mask generation, alignment between distinct
+reconstructions, integration with the existing gap-fill loop, color, and
+actual-photo benchmarks are separate steps. The production path is unchanged.

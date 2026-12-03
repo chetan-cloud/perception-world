@@ -1,0 +1,184 @@
+"""Experimental, labeled, fixed-size fusion of already registered 3D surfaces."""
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+BACKGROUND = 0
+UNASSIGNED = -1
+
+
+@dataclass(frozen=True)
+class ObjectCloud:
+    """Shared world coordinates with point-level instance IDs and evidence weights."""
+    xyz: np.ndarray
+    ids: np.ndarray
+    normals: np.ndarray
+    weights: np.ndarray
+
+    def __post_init__(self):
+        xyz, ids = np.asarray(self.xyz, float), np.asarray(self.ids)
+        normals, weights = np.asarray(self.normals, float), np.asarray(self.weights, float)
+        if (xyz.ndim != 2 or xyz.shape[1] != 3 or ids.shape != xyz.shape[:1]
+                or normals.shape != xyz.shape or weights.shape != ids.shape
+                or not np.issubdtype(ids.dtype, np.signedinteger)
+                or (ids < UNASSIGNED).any() or not np.isfinite(xyz).all()
+                or not np.isfinite(weights).all() or (weights <= 0).any()
+                or not np.allclose(np.linalg.norm(normals, axis=1), 1., atol=1e-5)):
+            raise ValueError("Expected finite XYZ, signed IDs, unit normals, and positive weights")
+        for name, array in zip(("xyz","ids","normals","weights"), (xyz,ids,normals,weights)):
+            object.__setattr__(self, name, array)
+
+    def select(self, instance_id):
+        keep = self.ids == instance_id
+        return ObjectCloud(self.xyz[keep], self.ids[keep], self.normals[keep], self.weights[keep])
+
+    def save(self, path):
+        with Path(path).open("xb") as out:
+            np.savez_compressed(out, xyz=self.xyz, ids=self.ids, normals=self.normals,
+                                weights=self.weights)
+
+    @classmethod
+    def load(cls, path):
+        with np.load(path, allow_pickle=False) as a:
+            return cls(*(a[k] for k in ("xyz","ids","normals","weights")))
+
+
+def _nearest_distinct(base, view):
+    """Find two nearest instance distances, not just two nearest samples."""
+    from scipy.spatial import cKDTree
+
+    n = len(view.xyz)
+    nearest = np.full(n, np.inf)
+    runner = np.full(n, np.inf)
+    point = np.full(n, -1)
+    for instance in np.unique(base.ids[base.ids >= BACKGROUND]):
+        pool = np.flatnonzero(base.ids == instance)
+        dist, jj = cKDTree(base.xyz[pool]).query(view.xyz)
+        best = dist < nearest
+        runner = np.where(best, nearest, np.minimum(runner,dist))
+        nearest = np.minimum(nearest,dist)
+        point[best] = pool[jj[best]]
+    return point, nearest, runner
+
+
+def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75,
+              normal_agreement=.95):
+    """Match view-local labels to stable IDs and refine overlaps at fixed size.
+
+    Labels: 0 is background; -1 is unknown. New or ambiguous instances remain
+    unresolved rather than getting duplicate IDs. Both clouds must already be
+    aligned. The distance parameters use their scene units, not assumed meters.
+    """
+    if (not np.isfinite([radius,separation,min_fraction,normal_agreement]).all()
+            or not 0 < radius or not 0 <= separation < radius or min_support < 1
+            or not .5 < min_fraction <= 1 or not 0 < normal_agreement <= 1):
+        raise ValueError("Invalid fusion controls")
+    point, dist, rival = _nearest_distinct(base,view)
+    owner = np.full(len(view.xyz),UNASSIGNED)
+    proposed = np.flatnonzero(point >= 0)
+    owner[proposed] = base.ids[point[proposed]]
+    confident = (dist <= radius) & (rival > dist + separation)
+    normal_ok = np.zeros(len(view.xyz),dtype=bool)
+    normal_ok[proposed] = (np.abs(np.einsum("ij,ij->i",view.normals[proposed],
+                                          base.normals[point[proposed]])) >= normal_agreement)
+    confident &= normal_ok
+    mapping = {}
+    local_ids = np.unique(view.ids[view.ids > BACKGROUND])
+    for local in local_ids:
+        cloud = view.ids == local
+        supporting = cloud & confident
+        votes = owner[supporting]
+        if votes.size:
+            options, counts = np.unique(votes,return_counts=True)
+            k = np.argmax(counts)
+            if (options[k] > BACKGROUND
+                    and len(np.unique(point[supporting & (owner == options[k])])) >= min_support
+                    and counts[k] >= min_fraction*cloud.sum()):
+                mapping[int(local)] = int(options[k])
+    claims = Counter(mapping.values())
+    mapping = {k:v for k,v in mapping.items() if claims[v]==1}
+
+    assigned = np.full(len(view.xyz),UNASSIGNED)
+    assigned[view.ids == BACKGROUND] = BACKGROUND
+    for local, stable in mapping.items():
+        assigned[view.ids == local] = stable
+    eligible = np.flatnonzero(confident & (assigned >= BACKGROUND) & (assigned == owner))
+    # Use at most one observation per stored sample from this view. Prefer the
+    # closest candidate, then the most reliable, then the original input order.
+    order = eligible[np.lexsort((eligible,-view.weights[eligible],dist[eligible],point[eligible]))]
+    targets, first = np.unique(point[order],return_index=True)
+    new = order[first]
+    xyz, weights = base.xyz.copy(), base.weights.copy()
+    total = weights[targets] + view.weights[new]
+    if not np.isfinite(total).all():
+        raise ValueError("Fusion weights overflow")
+    mix = view.weights[new] / total
+    xyz[targets] = (1.-mix[:,None])*xyz[targets] + mix[:,None]*view.xyz[new]
+    weights[targets] = total
+    report = dict(assignments=mapping, unresolved=[int(k) for k in local_ids if k not in mapping],
+                  updated=int(len(targets)), point_count=len(xyz))
+    return ObjectCloud(xyz,base.ids.copy(),base.normals.copy(),weights),report
+
+
+def cloud_from_labeled_geometry(asset, labels, *, depth_edge_fraction=.03):
+    """Lift pre-aligned model-grid labels onto saved reconstruction points.
+
+    The input label grid must use the model depth grid, not original RGB
+    coordinates. Missing normals and depth/label boundaries become unknown.
+    This adapter does not run segmentation or align different reconstructions.
+    """
+    xyz = np.asarray(asset["points"],float)
+    source = np.asarray(asset["source_view"])
+    depth = np.asarray(asset["depth"])
+    cams = np.asarray(asset["world_to_camera"])
+    intrinsics = np.asarray(asset["intrinsics"])
+    bounds = np.asarray(asset["image_bounds"])
+    labels = np.asarray(labels)
+    if (depth.ndim != 3 or labels.shape != depth.shape
+            or any(n < 3 for n in depth.shape[1:])
+            or not np.issubdtype(labels.dtype,np.signedinteger)
+            or (labels < UNASSIGNED).any() or source.shape != (len(xyz),)
+            or not np.issubdtype(source.dtype,np.integer)
+            or (source < 0).any() or (source >= len(depth)).any()
+            or not np.isfinite(depth_edge_fraction) or not 0 < depth_edge_fraction < 1):
+        raise ValueError("Invalid model-grid depth, labels or source indices")
+    ids = np.full(len(xyz),UNASSIGNED,dtype=labels.dtype)
+    normals = np.tile([0.,0.,1.],(len(xyz),1))
+    weights = np.ones(len(xyz))
+    height,width = depth.shape[1:]
+    for i in range(len(depth)):
+        pick = np.flatnonzero(source==i)
+        rot, trans = cams[i,:,:3], cams[i,:,3]
+        q = xyz[pick] @ rot.T + trans
+        proj = q @ intrinsics[i].T
+        uv = np.divide(proj[:,:2],proj[:,2,None],out=np.full_like(proj[:,:2],np.nan),
+                       where=proj[:,2,None]>1e-6)
+        uv = np.floor(uv+.5)
+        x0,y0,x1,y1,*_ = bounds[i]
+        valid = ((uv[:,0]>=max(1,x0+1)) & (uv[:,0]<min(width-1,x1-1))
+                 & (uv[:,1]>=max(1,y0+1)) & (uv[:,1]<min(height-1,y1-1)))
+        vv = np.flatnonzero(valid)
+        x,y = uv[vv].astype(int).T
+        xx = x[:,None] + [-1,1,0,0]
+        yy = y[:,None] + [0,0,-1,1]
+        z = depth[i,y,x]
+        patches = depth[i,yy,xx]
+        require = (np.isfinite(z) & (z>0)
+                   & np.all(np.isfinite(patches) & (patches>0),axis=1)
+                   & np.all(abs(patches-z[:,None]) <= depth_edge_fraction*z[:,None],axis=1)
+                   & (abs(q[vv,2]-z) <= 1e-4*z)
+                   & np.all(labels[i,yy,xx] == labels[i,y,x,None],axis=1))
+        if not require.any():
+            continue
+        xx,yy,patches=xx[require],yy[require],patches[require]
+        rays = np.stack((xx,yy,np.ones_like(xx)),axis=-1) @ np.linalg.inv(intrinsics[i]).T
+        neighbors = rays*patches[...,None]
+        n = np.cross(neighbors[:,1]-neighbors[:,0],neighbors[:,3]-neighbors[:,2]) @ rot
+        length = np.linalg.norm(n,axis=1)
+        good = np.isfinite(length) & (length>1e-12)
+        idx = pick[vv[require][good]]
+        normals[idx] = n[good]/length[good,None]
+        ids[idx] = labels[i,y[require][good],x[require][good]]
+    return ObjectCloud(xyz,ids,normals,weights)
