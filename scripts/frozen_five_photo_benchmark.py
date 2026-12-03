@@ -83,10 +83,20 @@ def test(fixture, model, out):
             metrics[label]=dict(coverage=int(np.isfinite(accumulated).sum()),
                 agreed=int(agree.sum()),reference=int(valid.sum()),pixels=int(np.prod(truth.shape)),
                 new=int(new.sum()),new_checks=int((new&valid).sum()),new_correct=int((new&agree).sum()))
+        original_z, learned_z, optical_z = [
+            minimum_filter(render_depth(data@r.T*s+t,camera,k,photo.shape[:2]),3,
+                           mode='constant',cval=np.inf) for data in (pts,a,optical[0])]
+        priority=np.where(np.isfinite(original_z),original_z,
+                          np.where(np.isfinite(optical_z),optical_z,learned_z))
+        assert np.array_equal(np.isfinite(accumulated),np.isfinite(priority))
+        valid,agree=accuracy(priority,truth)
+        metrics['photo_match_first']=dict(coverage=int(np.isfinite(priority).sum()),
+            agreed=int(agree.sum()),reference=int(valid.sum()),pixels=int(np.prod(truth.shape)),
+            new=0,new_checks=0,new_correct=0)
         rows[name]=metrics
     report={'spec':spec,'per_view':rows,'totals':{
         label:{k:sum(m[label][k] for m in rows.values()) for k in next(iter(rows.values()))[label]}
-        for label in ('base','learned','dense_rgb')}}
+        for label in ('base','learned','dense_rgb','photo_match_first')}}
     (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2))
 

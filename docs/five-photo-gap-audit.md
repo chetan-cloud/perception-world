@@ -172,3 +172,21 @@ without modifying the original points or mesh.
 The separate generative notebook begins with frozen VGGT inference and
 exports calibrated targets for later camera-controlled completion. It has
 not been executed on a Colab GPU. It does not replace the primary notebook.
+
+## Optional shared-surface appearance
+
+Use `shared_plane_image_fill.py` for the tabletop and
+`stage_shared_floor_patch.py` plus `check_shared_floor_patch.py` for the floor.
+The local image generator proposes color; one conservative 3D plane fit from
+photographic anchors supplies geometry. Keep actual points and photo colors
+first and the appearance-only hypothesis last. The wider tabletop test
+proposed 3,053 pixels; 24/39 sparse comparisons agreed, too limited to treat
+the plane itself as measured. The floor/rug patch has 9,361 appearance
+candidates. Here simple local texture transfer had lower held-out RGB
+error than the generated patch (7.74 vs 13.94 of 255); use the better method
+for this separate appearance layer. This is not held-out depth validation.
+
+The four-pass boundary-pinned mesh variant moved 985 interior vertices while
+retaining all 15,338 pinned vertices. Median interior angle jumps decreased
+from 15.04° to 10.49°, with no change in checked coverage or sparse depth
+agreement across three holdouts. It does not smooth or remove source dots.

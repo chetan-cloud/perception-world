@@ -13,6 +13,7 @@ def main():
     for k in ("run","mesh","fill","objects","still","output"):
         ap.add_argument(k,type=Path)
     ap.add_argument("--extra",type=Path,help="Optional paired-photo correspondences")
+    ap.add_argument("--inferred",type=Path,help="Optional generated-appearance points in this run coordinate system")
     args=ap.parse_args()
     with np.load(args.run/'geometry.npz') as g:
         poses,k,names=g['poses'],g['intrinsics'],g['image_names']
@@ -26,6 +27,11 @@ def main():
     if args.extra:
         with np.load(args.extra) as g:
             extra_count=len(g['points'])
+            p=np.concatenate([p,g['points']]);c=np.concatenate([c,g['colors']])
+    inferred_count=0
+    if args.inferred:
+        with np.load(args.inferred) as g:
+            inferred_count=len(g['points'])
             p=np.concatenate([p,g['points']]);c=np.concatenate([c,g['colors']])
     with np.load(args.mesh) as g:
         mp,mc,source,faces,owners=[g[key] for key in ('points','colors','source','triangles','owner')]
@@ -64,7 +70,7 @@ def main():
     objects=json.loads(args.objects.read_text())['mesh_instances']
     meta=dict(min=lo.tolist(),span=span.tolist(),pivot=float(np.median(xyz[:100000,2])),
               fovscale=float(2*k[1,1]/height),imageAspect=width/height,points=old_count,wide=wide_count,
-              objects=objects,groups=groups,extra=extra_count)
+              objects=objects,groups=groups,extra=extra_count,inferred=inferred_count)
     import io
     img=Image.open(args.still).convert('RGB'); b=io.BytesIO(); img.save(b,format='JPEG',quality=87)
     s=(Path(__file__).parent/'room_viewer/photo_mesh.template.html').read_text()

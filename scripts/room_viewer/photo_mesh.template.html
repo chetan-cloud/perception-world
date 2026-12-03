@@ -47,6 +47,7 @@ a{color:var(--mint)}
   </div>
   <div class="tools">
     <label id="recovery-control" hidden>Photo-match fill <select id="recovery"><option value="on">On</option><option value="highlight">Highlight</option><option value="off">Off</option></select></label>
+    <label id="inferred-control" hidden>Inferred tabletop + floor <select id="inferred"><option value="on">On</option><option value="highlight">Highlight</option><option value="off">Off</option></select></label>
     <label>Photo texture <input type="checkbox" id="photo-texture" checked></label>
     <label>Surface <select id="filter"><option value="all">All detected objects</option></select></label>
     <label>Dot size <input id="point-size" type="range" min="1" max="5" step=".25" value="2.5" aria-label="Dot size"></label>
@@ -60,7 +61,7 @@ a{color:var(--mint)}
   <div id="error" role="status">This browser couldn’t start the interactive 3D view. The still render is shown instead.</div>
 </div>
 <footer><span>Drag to orbit · scroll or pinch to zoom · Shift-drag to pan</span><span>No joining across object IDs. Inferred points are not measured.</span></footer>
-<details><summary>What’s in this version?</summary><p>Each mesh face projects into its source camera. Texture changes appearance, not depth. It does not invent the unseen back of an object. Use Highlight inferred points to distinguish proposed depth from the original cloud. Where the original cloud and mesh leave gaps, matching real photos takes priority over inferred dots. Neither changes the original dots. There is no blur or synthetic RGB.</p></details>
+<details><summary>What’s in this version?</summary><p>Each mesh face projects into its source camera. Texture changes appearance, not depth. It does not invent the unseen back of an object. Use Highlight inferred points to distinguish proposed depth from the original cloud. Where the original cloud and mesh leave gaps, matching real photos takes priority over inferred dots. Neither changes the original dots. There is no blur. If enabled, the optional inferred tabletop and floor can use generated RGB or texture transfer only in unoccupied gaps and is not verified geometry.</p></details>
 </main>
 <script id="meta" type="application/json">__META__</script>
 <script id="positions" type="application/octet-stream">__POSITIONS__</script>
@@ -102,7 +103,7 @@ try {
       gl_PointSize=u_dot;
       vec3 rgb = u_inspect>.5 ? sqrt(a_color) : a_color;
       v_uvq=a_uvq;
-      v_color=u_style>2.5 ? vec3(1.,.60,.19) : u_style>1.5 ? vec3(.24, .96, .86) : (u_style>.5 ? rgb*.26 : rgb);
+      v_color=u_style>3.5 ? vec3(.35,.95,.68) : u_style>2.5 ? vec3(1.,.60,.19) : u_style>1.5 ? vec3(.24, .96, .86) : (u_style>.5 ? rgb*.26 : rgb);
     }`);
   shader(gl.FRAGMENT_SHADER,`
     precision highp float;
@@ -170,7 +171,8 @@ try {
     option.value=String(obj.id);option.textContent=obj.label+" "+obj.id;
     select.append(option);
   }
-  const recovery=byId("recovery");
+  const recovery=byId("recovery"), inferred=byId("inferred");
+  byId("inferred-control").hidden=!meta.inferred;
   byId("recovery-control").hidden=!meta.extra;
   const text={learned:"Depth fill · inferred from photos",meshonly:"Stitched meshes only",surface:"Dots + meshes",dots:"Original points only",added:"Teal · inferred depth additions"};
   let mode="learned", yaw=0,pitch=0,zoom=1,panX=0,panY=0,scheduled=false;
@@ -225,10 +227,16 @@ try {
           gl.uniform1f(uniforms.style,recovery.value==="highlight"?3:0);
           gl.drawArrays(gl.POINTS,meta.points+meta.wide,meta.extra);
         }
-        gl.stencilMask(0);gl.stencilFunc(gl.EQUAL,0,3);
-        gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+        gl.stencilMask(4);gl.stencilFunc(gl.EQUAL,4,3);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
         gl.uniform1f(uniforms.style,mode==="added"?2:0);
         gl.drawArrays(gl.POINTS,meta.points,meta.wide);
+        if(mode==="learned"&&meta.inferred&&inferred.value!=="off"){
+          gl.stencilMask(0);gl.stencilFunc(gl.EQUAL,0,7);
+          gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+          gl.uniform1f(uniforms.style,inferred.value==="highlight"?4:0);
+          gl.drawArrays(gl.POINTS,meta.points+meta.wide+meta.extra,meta.inferred);
+        }
       }
       gl.disable(gl.STENCIL_TEST);
     }
@@ -240,6 +248,7 @@ try {
   byId("point-size").addEventListener("input",request);
   select.addEventListener("change",request);
   recovery.addEventListener("change",request);
+  inferred.addEventListener("change",request);
   byId("photo-texture").addEventListener("change",request);
   byId("reset").addEventListener("click",reset);
   function adjustZoom(factor) {zoom=limit(zoom*factor,.38,3.6);}
