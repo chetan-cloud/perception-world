@@ -672,3 +672,42 @@ coverage but no angular separation. It was absent in the next mask and
 only 247 of 4,246 reappearance pixels (5.8%) were supported. It stayed
 blurred in both variants. This real case verifies abstention, not
 automated recognition or successful recovery.
+
+### Pose-only object capture ranking
+
+`rank_angles` uses the labeled seed cloud, its surface directions, prior
+camera centers and candidate camera poses/intrinsics only. It projects the
+known scene, treats nearer surfaces as occluders, and weights isolated
+visible points as a proxy for coverage boundaries. The score multiplies
+that support by the sine of the unseen angle up to 90 degrees. It abstains
+with fewer than eight visible supporting points. A hidden or back-facing
+point cannot support a recommendation. This estimates where to look,
+not what an uncaptured view contains.
+
+Run `python -m scripts.lmo_object_next_view lmo_test_bop19.zip`.
+On two objects in each of two view groups of the same LM-O scene, compare
+the first eligible frame in a fixed ordered sweep (at least 15 degrees
+from the seed), largest pose novelty, and object-aware ranking. Every
+policy can choose from the same pose pool. The script reads the chosen
+frame's measured depth and confirmed mask only after all policies select.
+It adds the same number of measured novel object points (max 300)
+across arms, only for evaluation. This intentionally bypasses recognition
+and inference, and does not change the capture or reconstruction defaults.
+
+| Seed / object | Added point budget | Fixed sweep | Pose novelty | Object-aware |
+| --- | ---: | ---: | ---: | ---: |
+| 58 / 8 | 300 | 148.3 | 12.0 | 12.0 |
+| 58 / 10 | 300 | 72.3 | 72.3 | 72.3 |
+| 126 / 8 | 300 | 0 | 0 | 0 |
+| 126 / 10 | 57 | 0 | 0 | 22.0 |
+
+Scores are mean newly accurate held-out pixels within 2.5 cm across
+fixed sampling seeds (11, 29, 47); no previously accurate pixels were
+lost in these cases. The object-aware camera (589) for the last case
+had 194 visible seed points, compared with 4 and 62 for the baselines,
+but the selector tied pose novelty on the other successful seed and
+lost badly to the sweep on one object. These small-sample, oracle-depth
+results don't justify a new default or unblurring anything. Keep the
+fixed sweep and gather independent scenes before ranking automated
+capture directions. Separately, test a wider target-aware sweep with
+currently verified overlap as a veto rather than a dominant score.
