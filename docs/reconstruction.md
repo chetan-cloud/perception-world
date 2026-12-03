@@ -895,3 +895,22 @@ The visibly dark cabinet gained rendered coverage, but the inspected
 patch had only three reference tracks, so dense cabinet accuracy could
 not be verified. No unseen surface, fully textureless black patch or
 mirror reflection becomes reliable merely by raising exposure.
+
+#### Cabinet face completion: manually guided proof
+
+The dark cabinet from the viewer feedback has three clearly photographed
+flat faces; the shadow pass left large parts of them empty.
+`scripts/mipnerf_cabinet_surface.py RAW BASELINE_RUN DARK_ADDITIONS_NPZ OUTPUT`
+fits a rectangular solid to manually marked corners in four of the same
+five inputs; median corner reprojection error was 2.34 px. It textures
+only the three marked faces using original RGB samples, and does not
+make the cabinet watertight. First-pass depth compositing did close the
+holes but reduced agreement from 70 to 34 of 93 sparse reference locations
+in the two omitted views. This is why the demo composites the fitted mesh
+only where the previous render has no point: it preserved 70/93 matching
+locations and filled the fitted footprint, previously 12,919 of 26,322
+pixels with the larger point footprint. The mask is the projected fit,
+not an independently annotated cabinet mask. The reference is sparse and this
+does not validate newly inferred depths. Keep the result as a separate
+presentation layer, not trusted collision geometry. Automatic face
+identification and generalization past the cabinet were not tested.
