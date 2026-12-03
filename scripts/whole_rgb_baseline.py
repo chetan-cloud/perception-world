@@ -9,13 +9,12 @@ from PIL import Image
 from perception.reconstruction.benchmark import TUM_FR3_K, fit_similarity, render_depth
 
 
-def sfm(root, out):
+def sfm(root, out, k=TUM_FR3_K):
     import pycolmap as c
 
     db=out/"sfm.db"
     maps=out/"sfm"
     maps.mkdir()
-    k=TUM_FR3_K
     params=",".join(str(v) for v in (k[0,0],k[1,1],k[0,2],k[1,2]))
     c.extract_features(db,root/"input_rgb",camera_mode=c.CameraMode.SINGLE,
                        reader_options=c.ImageReaderOptions(camera_model="PINHOLE",camera_params=params),

@@ -843,3 +843,31 @@ samples occluded them. Large low-texture gaps remain visible. This is not
 a production default. Next compare segment-constrained plane completion
 or a masked pretrained depth prior on large visible holes against the
 larger-dot control. No hidden backsides should be synthesized.
+
+#### Replay on the original living-room capture
+
+The CPU replay uses the same three [Mip-NeRF 360 room](https://jonbarron.info/mipnerf360/)
+photos as the original Colab run (SHA-256 verified): DSCF4667, DSCF4670,
+DSCF4673. Added DSCF4669 and DSCF4676 (five RGB inputs). DSCF4668,
+DSCF4671 and DSCF4674 were held out for evaluation. Use the `images_4`
+JPEGs and the published `sparse/0` COLMAP binary files; the pinned mirror
+revision is `YuanhaoXD/Mip-NeRF360@df31214ab1a3d72e0e4bfa1bfb3c03132b5cbe22`.
+Place the named JPEGs and the three binaries side-by-side in RAW, then
+run `PYTHONPATH=. python scripts/mipnerf_room_bench.py RAW OUTPUT`.
+Only shared PINHOLE intrinsics come from the published model during
+reconstruction. Camera poses and 3D points from that model enter only
+after geometry is saved, to align scale by input centers and score
+withheld views. The baseline was reconstructed from scratch on CPU;
+it is not the old three-image VGGT cloud.
+
+Across 12,793 sparse reference pixels, the proportion with predicted
+depth within 2% of reference went from **21.33% to 49.33%** at one-pixel
+rendering and **58.20% to 62.59%** with a 3×3 footprint for both sides.
+Under the larger-footprint control 97 previously agreeing locations
+stopped agreeing. These are sparse, image-derived reference tracks
+from the larger published reconstruction, not sensor measurements;
+textureless and reflective regions are underrepresented. The same-view
+RGB error on pixels rendered by both systems did not consistently improve (see
+report). Mid-view render shows more coherent chair and floor details,
+but large gaps persist on the tabletop and dark TV cabinet. Blur adds
+no depth; no instance separation or room-wide accuracy was evaluated.
