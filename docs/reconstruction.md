@@ -506,3 +506,38 @@ pixels; accurate coverage at 5 cm stayed approximately 5.91%. Managed
 object coverage remained sparse. Do not promote this variant or combine
 it with gap filling. A stronger next comparison is reciprocal,
 visibility-aware object evidence, with a clean boundary rejection test.
+
+### Reciprocal visibility check
+
+The opt-in reverse vote projects stored points into the incoming measured
+depth and local instance mask. Only the frontmost stored sample per
+instance and pixel casts a vote. Pixels with missing depth and samples
+hidden behind measured depth are excluded. Visible samples outside the
+incoming label or inconsistent with its depth do not support the match.
+As with the forward vote, the match needs at least three distinct samples
+and 75% support. The distance radius (25 mm), rival margin (6 mm), and
+direction agreement for actually changing a point are unchanged.
+
+Run `python -m scripts.lmo_object_fusion lmo_test_bop19.zip` on the known
+failure group and add `--other` for the disjoint group (inputs 126, 203,
+402; holdouts 549, 691; selected by pose and visibility before scoring).
+These are different views of the same LM-O scene, not a second scene.
+
+| View group / rule | Correct / wrong / unresolved | Wrong point updates |
+| --- | ---: | ---: |
+| Known / joint | 0 / 0 / 16 | 0 |
+| Known / separate | 2 / 2 / 12 | 6 |
+| Known / reciprocal | 2 / 0 / 14 | 0 |
+| Disjoint / joint | 0 / 0 / 15 | 0 |
+| Disjoint / separate | 2 / 0 / 13 | 0 |
+| Disjoint / reciprocal | 2 / 0 / 13 | 0 |
+
+All accepted correct identities were the static calibration anchor.
+In the second group, object 10 varied from about 48% visible to fully
+hidden and then 99% visible, but its identity was not confirmed on
+reappearance. At the same budgets (31,777 and 32,538 points), held-out
+accuracy stayed approximately 5.91% and 4.01% respectively. The guard
+eliminates the observed false updates; it does not recover non-anchor
+objects or improve scene coverage. Keep it experimental. Next test whether
+storing evidence from multiple well-separated seed views gives object
+matches enough real overlap without allowing cross-object updates.

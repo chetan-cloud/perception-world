@@ -111,3 +111,22 @@ class ObjectFusionTests(unittest.TestCase):
         self.assertEqual(r["assignments"],{3:12})
         self.assertEqual(r["updated"],1)
         np.testing.assert_allclose(out.xyz[:,2],[.005,0,0,0])
+
+    def test_reverse_vote_rejects_small_visible_subset_but_excludes_occluded_points(self):
+        base = cloud([[i,0,1] for i in range(6)],[12]*6)
+        other = cloud([[i,0,1] for i in range(3)],[7]*3)
+        labels=np.array([[7,7,7,-1,-1,-1]])
+        depth=np.ones((1,6))
+        for hidden, expected in ((False,{}),(True,{7:12})):
+            if hidden:
+                depth[0,3:]=.5
+            _,r=fuse_view(base,other,radius=.05,separation=.005,separate_identity=True,
+                          reverse_projection=(np.eye(3,4),np.eye(3),depth,labels))
+            self.assertEqual(r["assignments"],expected)
+
+    def test_reverse_vote_requires_distinct_pixels(self):
+        base=cloud([[0,0,1],[.01,0,1],[.02,0,1]],[12]*3)
+        other=cloud(base.xyz,[7]*3)
+        _,r=fuse_view(base,other,radius=.05,separation=.005,separate_identity=True,
+                      reverse_projection=(np.eye(3,4),np.eye(3),np.ones((1,1)),np.array([[7]])))
+        self.assertEqual(r["assignments"],{})

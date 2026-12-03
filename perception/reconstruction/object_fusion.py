@@ -63,8 +63,40 @@ def _nearest_distinct(base, view):
     return point, nearest, runner
 
 
+def _reverse_support(base, projection, radius):
+    """Count one reverse vote per visible stored pixel and instance."""
+    w2c,k,depth,labels = map(np.asarray,projection)
+    if (w2c.shape!=(3,4) or k.shape!=(3,3) or depth.ndim!=2 or labels.shape!=depth.shape
+            or not np.isfinite(w2c).all() or not np.isfinite(k).all()
+            or not np.issubdtype(labels.dtype,np.signedinteger) or (labels < UNASSIGNED).any()):
+        raise ValueError("Expected a camera and matching observed depth and signed label grids")
+    h,w = depth.shape
+    q = base.xyz @ w2c[:,:3].T + w2c[:,3]
+    p = q @ k.T
+    uv = np.divide(p[:,:2],p[:,2,None],out=np.full_like(p[:,:2],np.nan),
+                   where=p[:,2,None]>1e-6)
+    uv = np.floor(uv+.5)
+    use = (base.ids>BACKGROUND) & (q[:,2]>1e-6) & (
+        (uv[:,0]>=0)&(uv[:,0]<w)&(uv[:,1]>=0)&(uv[:,1]<h))
+    ix = np.flatnonzero(use)
+    x,y = uv[ix].astype(int).T
+    z = q[ix,2]
+    pix = y*w+x
+    order = np.lexsort((z,pix,base.ids[ix]))
+    rows = np.column_stack((base.ids[ix],pix))
+    _,first = np.unique(rows[order],axis=0,return_index=True)
+    keep = order[first]
+    ix,x,y,z = ix[keep],x[keep],y[keep],z[keep]
+    observed = depth[y,x]
+    seen = np.isfinite(observed) & (observed>0) & (z<=observed+radius)
+    near = seen & (abs(z-observed)<=radius)
+    store, votes = Counter(map(int,base.ids[ix[seen]])),Counter(
+        (int(o),int(v)) for o,v in zip(base.ids[ix[near]],labels[y[near],x[near]]) if v>BACKGROUND)
+    return store,votes
+
+
 def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75,
-              normal_agreement=.95, separate_identity=False):
+              normal_agreement=.95, separate_identity=False, reverse_projection=None):
     """Match view-local labels to stable IDs and refine overlaps at fixed size.
 
     Labels: 0 is background; -1 is unknown. New or ambiguous instances remain
@@ -72,6 +104,8 @@ def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75
     aligned. The distance parameters use their scene units, not assumed meters.
     The opt-in separate identity rule votes by spatial support alone; every
     point update still requires both spatial and normal agreement.
+    With reverse_projection=(w2c,K,depth,labels), proposed matches must also
+    receive the same minimum support from visible stored pixels.
     """
     if (not np.isfinite([radius,separation,min_fraction,normal_agreement]).all()
             or not 0 < radius or not 0 <= separation < radius or min_support < 1
@@ -102,6 +136,10 @@ def fuse_view(base, view, *, radius, separation, min_support=3, min_fraction=.75
                 mapping[int(local)] = int(options[k])
     claims = Counter(mapping.values())
     mapping = {k:v for k,v in mapping.items() if claims[v]==1}
+    if reverse_projection is not None:
+        seen,votes = _reverse_support(base,reverse_projection,radius)
+        mapping = {k:v for k,v in mapping.items()
+                   if votes[v,k]>=min_support and votes[v,k]>=min_fraction*seen[v]}
 
     assigned = np.full(len(view.xyz),UNASSIGNED)
     assigned[view.ids == BACKGROUND] = BACKGROUND
