@@ -541,3 +541,28 @@ eliminates the observed false updates; it does not recover non-anchor
 objects or improve scene coverage. Keep it experimental. Next test whether
 storing evidence from multiple well-separated seed views gives object
 matches enough real overlap without allowing cross-object updates.
+
+### Preview fallback for unrecognized objects
+
+When an object is localized but lacks **both** a usable reference view and
+a confident identity, blur its image detail rather than merging it or
+showing its details with unwarranted confidence. If either kind of evidence
+is present, leave the object sharp. The preview consumes visible per-pixel
+object IDs (including provisional positive IDs) and explicit evidence
+flags. Background (0) and unassigned pixels without a localized object
+(-1) stay unchanged. A mask-normalized blur uses only samples belonging
+to that object and does not alter neighboring objects or background.
+
+Run:
+
+```sh
+perception-preview-uncertain rgb.png visible-ids.npy preview.png --evidence evidence.json
+```
+
+Example evidence: `{"12":{"usable_reference":true},"19":{"confident_identity":true}}`.
+Any positive ID not listed is treated as missing both flags. The output
+is a new PNG; the rendered input, ID buffer, source photos and scene
+geometry remain intact. This is an optional output step for rendered views
+with object masks; it is not yet wired into the interactive point-cloud
+viewer or an automatic identity classifier. It is a visual uncertainty cue,
+not a privacy redaction guarantee.

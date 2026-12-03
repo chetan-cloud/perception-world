@@ -20,6 +20,7 @@ refinement = ["scipy>=1.10,<2"]
 perception-demo = "perception.demo:main"
 perception-capture = "perception.capture.cli:main"
 perception-refine = "perception.reconstruction.refinement:main"
+perception-preview-uncertain = "perception.reconstruction.uncertain_preview:main"
 
 [tool.setuptools.packages.find]
 include = ["perception*"]
